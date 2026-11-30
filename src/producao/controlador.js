@@ -1333,6 +1333,31 @@ async function adicionarArquivos(files) {
     const prontas = new Array(files.length).fill(null);
     const pecasComFundo = new Map(); // índice do arquivo -> a peça que entrou na tabela
 
+    /*
+     * O FUNDO DO LOTE ANTERIOR TERMINA ANTES DE ESTE ABRIR (2026-11-30).
+     *
+     * A segunda pasta começava a ser lida enquanto os workers ainda tiravam o
+     * fundo da primeira — cada um com uma arte inteira em resolução de
+     * impressão — e a leitura decodificava mais três artes ao mesmo tempo. Era
+     * o pico que derrubava o processo da tela: o cliente adicionava a pasta G,
+     * clicava para pôr mais arquivos e o programa fechava e reiniciava.
+     * Esperar aqui custa os segundos que faltavam do lote de antes; a falha
+     * dele não impede este (a arte entra como veio).
+     */
+    const fundoAnteriorPronto = await Promise.race([
+      preparoDeFundo.then(() => true, () => true),
+      new Promise((pronto) => setTimeout(() => pronto(false), 50)),
+    ]);
+    if (!fundoAnteriorPronto) {
+      atualizarCarregamento({
+        etapa: "Preparando arquivos",
+        titulo: "Terminando o fundo das artes anteriores",
+        detalhe: "Os arquivos novos entram logo em seguida.",
+        progresso: 3,
+      });
+      await preparoDeFundo.catch(() => {});
+    }
+
     let lidos = 0;
     atualizarCarregamentoArquivo(0, files.length, files[0].name);
     await emParalelo(files.length, juntasNaLeitura(files.length), async (indice) => {

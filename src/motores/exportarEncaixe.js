@@ -171,33 +171,86 @@ function guardadasDe(origem) {
   return porModo;
 }
 
+/*
+ * QUANTOS WORKERS, PELA MEMÓRIA DA MÁQUINA (2026-11-30).
+ *
+ * Cada worker segura a arte INTEIRA em resolução de impressão: o bitmap, os
+ * pixels RGBA e o recorte — perto de 400 MB numa peça G a 300 dpi. Eram 4 de
+ * uma vez, e todos moram no MESMO processo da tela: com a segunda pasta
+ * entrando enquanto a primeira ainda tirava o fundo, a memória estourava, o
+ * processo da página caía e o programa "fechava e reiniciava" (a recarga do
+ * `recuperar_queda_da_pagina`, em src-tauri/src/main.rs). Dois bastam para a
+ * remoção não virar a espera do lote; com 4 GB ou menos, um só.
+ */
+function quantosWorkersDoSemFundo() {
+  const nucleos = (typeof navigator !== "undefined" && navigator.hardwareConcurrency) || 4;
+  const memoria = (typeof navigator !== "undefined" && navigator.deviceMemory) || 8;
+  const pelaMemoria = memoria <= 4 ? 1 : 2;
+  return Math.max(1, Math.min(SEM_FUNDO_WORKERS, pelaMemoria, nucleos - 1));
+}
+
+/*
+ * O WORKER QUE MORRE NÃO PODE LEVAR A FILA JUNTO (2026-11-30).
+ *
+ * Sem `onerror`, um worker que caía (memória, quase sempre) deixava o pedido
+ * dele esperando para sempre e nunca voltava para os livres. A promessa do
+ * fundo não resolvia, `preparoDeFundo` (controlador.js) ficava parado, e o
+ * fundo de TODO lote seguinte não saía mais — até fechar e abrir o programa.
+ * Agora o pedido falha (a arte entra como veio, como em qualquer falha do
+ * fundo) e um worker novo toma o lugar do morto.
+ */
+function novoWorkerDoSemFundo() {
+  const w = new Worker(new URL("./semFundoWorker.js", import.meta.url), { type: "module" });
+  w.pedido = null;
+  const liberar = () => {
+    w.pedido = null;
+    const seguinte = poolSemFundo.fila.shift();
+    if (seguinte) seguinte(w);
+    else poolSemFundo.livres.push(w);
+  };
+  w.onmessage = ({ data }) => {
+    const pedido = esperandoSemFundo.get(data.id);
+    // A prévia é a primeira de duas mensagens: o worker segue ocupado com o PNG.
+    if (data.previa) {
+      if (pedido && pedido.aoTerPrevia) pedido.aoTerPrevia(data.previa);
+      else data.previa.close();
+      return;
+    }
+    esperandoSemFundo.delete(data.id);
+    if (pedido) {
+      if (data.erro) pedido.falhou(Object.assign(new Error(data.erro.message), { name: data.erro.name }));
+      else pedido.pronto(data.blob);
+    }
+    liberar();
+  };
+  w.onerror = (evento) => {
+    evento.preventDefault?.();
+    const id = w.pedido;
+    const pedido = id != null ? esperandoSemFundo.get(id) : null;
+    if (id != null) esperandoSemFundo.delete(id);
+    try { w.terminate(); } catch { /* já morto */ }
+    console.warn("[encaixe] o worker do fundo caiu; um novo toma o lugar:", evento.message || evento);
+    if (pedido) pedido.falhou(new Error("A remoção de fundo desta arte não terminou (falta de memória?)."));
+    // O substituto entra no lugar e já puxa o próximo da fila.
+    try {
+      const novo = novoWorkerDoSemFundo();
+      const seguinte = poolSemFundo.fila.shift();
+      if (seguinte) seguinte(novo);
+      else poolSemFundo.livres.push(novo);
+    } catch (erro) {
+      console.warn("[encaixe] sem worker substituto para o fundo:", erro);
+    }
+  };
+  return w;
+}
+
 function workersDoSemFundo() {
   if (poolSemFundo) return poolSemFundo;
   if (typeof Worker === "undefined" || typeof OffscreenCanvas === "undefined") return null;
   try {
-    const quantos = Math.max(1, Math.min(SEM_FUNDO_WORKERS, (navigator.hardwareConcurrency || 4) - 1));
+    const quantos = quantosWorkersDoSemFundo();
     poolSemFundo = { livres: [], fila: [] };
-    for (let k = 0; k < quantos; k++) {
-      const w = new Worker(new URL("./semFundoWorker.js", import.meta.url), { type: "module" });
-      w.onmessage = ({ data }) => {
-        const pedido = esperandoSemFundo.get(data.id);
-        // A prévia é a primeira de duas mensagens: o worker segue ocupado com o PNG.
-        if (data.previa) {
-          if (pedido && pedido.aoTerPrevia) pedido.aoTerPrevia(data.previa);
-          else data.previa.close();
-          return;
-        }
-        esperandoSemFundo.delete(data.id);
-        if (pedido) {
-          if (data.erro) pedido.falhou(Object.assign(new Error(data.erro.message), { name: data.erro.name }));
-          else pedido.pronto(data.blob);
-        }
-        const seguinte = poolSemFundo.fila.shift();
-        if (seguinte) seguinte(w);
-        else poolSemFundo.livres.push(w);
-      };
-      poolSemFundo.livres.push(w);
-    }
+    for (let k = 0; k < quantos; k++) poolSemFundo.livres.push(novoWorkerDoSemFundo());
   } catch (erro) {
     console.warn("[exportar] sem workers para tirar o fundo, vai na tela:", erro);
     poolSemFundo = null;
@@ -216,7 +269,10 @@ function semFundoDoBlob(blob, forcar, teto = 0, aoTerPrevia = null) {
   return new Promise((pronto, falhou) => {
     const id = ++proximoPedido;
     esperandoSemFundo.set(id, { pronto, falhou, aoTerPrevia });
-    const mandar = (w) => w.postMessage({ id, blob, forcar, teto });
+    const mandar = (w) => {
+      w.pedido = id; // para o `onerror` saber de quem era, se o worker cair
+      w.postMessage({ id, blob, forcar, teto });
+    };
     const livre = pool.livres.pop();
     if (livre) mandar(livre);
     else pool.fila.push(mandar);
