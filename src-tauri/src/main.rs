@@ -75,7 +75,9 @@ fn esperar_servidor(porta: u16, filho: &Mutex<Option<Child>>) -> bool {
 
 /// Sobe o `servidor/server.js` com o Node que veio junto.
 fn subir_servidor(pasta: &PathBuf, dados: &PathBuf, porta: u16) -> std::io::Result<Child> {
-    let mut comando = Command::new(pasta.join("node.exe"));
+    // O Node embutido tem nome próprio desde 2026-11-29 (ver `NODE_EMBUTIDO`,
+    // em empacotar/preparar.js): é por ele que o instalador o encerra.
+    let mut comando = Command::new(pasta.join("optimize-servidor.exe"));
 
     /*
      * O NODE NÃO HERDA CONFIGURAÇÃO DE FORA.

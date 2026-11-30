@@ -67,9 +67,32 @@
 !include "FileFunc.nsh"
 !include "LogicLib.nsh"
 
+; ---------------------------------------------------------------------------
+; O NODE ÓRFÃO, PELO NOME (2026-11-29)
+; ---------------------------------------------------------------------------
+;
+; O buraco do gancho de baixo: um Node que JÁ estava órfão não é filho de
+; ninguém, e o `/T` não o alcança. Ele segura `servidor\`, o `RMDir` e a cópia
+; falham, e só reiniciar o Windows soltava os arquivos — no PC de uma cliente
+; com Windows 11 foram três reinícios até instalar.
+;
+; Desde 2026-11-29 o Node do programa se chama `optimize-servidor.exe` (ver
+; `NODE_EMBUTIDO`, em empacotar/preparar.js). Nenhum outro programa usa esse
+; nome, então encerrar por ele é seguro e alcança o órfão. Roda também no
+; `/UPDATE`: o instalador não é filho desse processo, e não cai junto.
+;
+; Quem vem de versão anterior tem o órfão ainda chamado `node.exe`, e não dá
+; para separá-lo de um Node alheio sem PowerShell. Para esse caso fica a
+; segunda tentativa de apagar a pasta, no NSIS_HOOK_PREINSTALL.
+!macro OPTMIZE_ENCERRA_O_SERVIDOR
+  nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM "optimize-servidor.exe"'
+  Pop $0
+!macroend
+
 !macro OPTMIZE_ENCERRA_O_PROGRAMA
   nsExec::Exec '"$SYSDIR\taskkill.exe" /F /T /IM "optimize.exe"'
   Pop $0
+  !insertmacro OPTMIZE_ENCERRA_O_SERVIDOR
   ; O Windows solta os arquivos de um processo morto logo depois, não no mesmo
   ; instante.
   Sleep 700
@@ -96,9 +119,21 @@
   ${GetOptions} $R0 "/UPDATE" $R1
   ${If} ${Errors}
     !insertmacro OPTMIZE_ENCERRA_O_PROGRAMA
+  ${Else}
+    ; Na atualização o programa já encerrou o Node dele; um órfão de antes, não.
+    !insertmacro OPTMIZE_ENCERRA_O_SERVIDOR
+    Sleep 700
   ${EndIf}
   ${If} "$INSTDIR" != ""
     RMDir /r "$INSTDIR\servidor"
+    ; Algo ainda segurava a pasta (antivírus no meio da varredura, ou o Node
+    ; antigo terminando de sair): espera e tenta de novo, em vez de seguir com
+    ; arquivos presos e falhar na cópia.
+    ${If} ${FileExists} "$INSTDIR\servidor\*.*"
+      !insertmacro OPTMIZE_ENCERRA_O_SERVIDOR
+      Sleep 2000
+      RMDir /r "$INSTDIR\servidor"
+    ${EndIf}
   ${EndIf}
 !macroend
 

@@ -565,6 +565,9 @@ export const Encaixe = memo(function Encaixe() { return <><div className="page h
 
 <div className="ajustes-corpo">
 
+{/* Largura e os dois espaçamentos na MESMA linha, em três colunas iguais. */}
+<div className="campo-trio">
+
 <label className="campo-medida">
 
 <span className="campo-rotulo">
@@ -582,10 +585,6 @@ export const Encaixe = memo(function Encaixe() { return <><div className="page h
 </span>
 
 </label>
-
-
-
-<div className="campo-par">
 
 <label className="campo-medida">
 
@@ -631,13 +630,22 @@ export const Encaixe = memo(function Encaixe() { return <><div className="page h
   encaixe reserva o espaço dela. 0 ou vazio = sem contorno. Ver
   motores/bordaDaPeca.js.
 */}
-<label className="campo-medida" title="Faixa preta em volta de cada peça. Sai impressa e o encaixe reserva o espaço dela. 0 = sem contorno.">
+{/*
+  A COR DO CONTORNO fica na mesma linha da grossura, num seletor próprio
+  (o mesmo `.jeito` do Complementar, em versão compacta). Só as cores da
+  lista (`CORES_DA_BORDA`, em motores/bordaDaPeca.js). Quem abre, fecha e
+  marca a escolhida é producao/controlador.js ("A COR DO CONTORNO"), pelo
+  `data-borda-cor`.
+*/}
+<div className="campo-bloco" title="Faixa em volta de cada peça. Sai impressa e o encaixe reserva o espaço dela. 0 = sem contorno.">
 
-<span className="campo-rotulo">
-{"Contorno em volta das peças"}
-</span>
+<label htmlFor="encaixe-borda" className="campo-rotulo">
+{"Contorno"}
+</label>
 
-<span className="campo-caixa">
+<div className="flex items-center gap-2">
+
+<span className="campo-caixa min-w-0 flex-1">
 
 <input type="number" id="encaixe-borda" min="0" max="20" step="0.5" defaultValue="0" placeholder="0" />
 
@@ -647,18 +655,13 @@ export const Encaixe = memo(function Encaixe() { return <><div className="page h
 
 </span>
 
-</label>
-
-{/*
-  A COR DO CONTORNO: só as cores da lista (`CORES_DA_BORDA`, em
-  motores/bordaDaPeca.js). Quem marca o botão escolhido é
-  producao/controlador.js ("A COR DO CONTORNO").
-*/}
-<div className="campo-bloco">
-<span className="campo-rotulo">
-{"Cor do contorno"}
-</span>
-<div className="flex flex-wrap gap-2" role="group" aria-label="Cor do contorno">
+<div className="jeito jeito-cor" id="borda-cor-caixa">
+<button type="button" id="borda-cor-botao" className="jeito-botao" aria-haspopup="listbox" aria-expanded="false" aria-label="Cor do contorno: Preto">
+<span id="borda-cor-amostra" className="cor-amostra" aria-hidden="true" style={{ background: "#000000" }}></span>
+<span className="jeito-texto"><b id="borda-cor-nome">{"Preto"}</b></span>
+<svg className="jeito-seta" viewBox="0 0 24 24" aria-hidden="true"><use href="icones.svg#chevron-down"></use></svg>
+</button>
+<ul className="jeito-lista" id="borda-cor-lista" role="listbox" aria-label="Cor do contorno">
 {[
   { nome: "Preto", cor: "#000000" },
   { nome: "Azul", cor: "#0047FF" },
@@ -666,13 +669,17 @@ export const Encaixe = memo(function Encaixe() { return <><div className="page h
   { nome: "Verde limão", cor: "#32CD32" },
   { nome: "Branco", cor: "#FFFFFF" },
 ].map(({ nome, cor }) => (
-<button key={cor} type="button" data-borda-cor={cor} aria-pressed={cor === "#000000" ? "true" : "false"} title={nome} aria-label={`Contorno ${nome.toLowerCase()}`}
-  className="borda-cor-op flex items-center gap-1.5 rounded-lg border border-linha bg-painel px-2 py-1 text-[11px] text-tinta aria-pressed:border-[var(--accent-line)] aria-pressed:ring-2 aria-pressed:ring-[var(--accent-line)]">
-<span aria-hidden="true" className="inline-block size-4 rounded-full border border-linha" style={{ background: cor }}></span>
-{nome}
-</button>
+<li key={cor} role="option" className="jeito-opcao" data-borda-cor={cor} data-nome={nome} aria-selected={cor === "#000000" ? "true" : "false"} tabIndex={-1}>
+<span className="cor-amostra" aria-hidden="true" style={{ background: cor }}></span>
+<span className="jeito-texto"><b>{nome}</b></span>
+<svg className="jeito-marca" viewBox="0 0 24 24" aria-hidden="true"><use href="icones.svg#check"></use></svg>
+</li>
 ))}
+</ul>
 </div>
+
+</div>
+
 </div>
 
 
@@ -814,12 +821,16 @@ export const Encaixe = memo(function Encaixe() { return <><div className="page h
 
 <span className="campo-caixa">
 
-<input type="number" id="encaixe-tempo" min="1" max="300" step="1" defaultValue="10" />
+<input type="number" id="encaixe-tempo" min="0.5" max="15" step="0.5" defaultValue="5" />
 
 <span className="campo-unidade">
-{"s"}
+{"min"}
 </span>
 
+</span>
+
+<span className="campo-dica">
+{"Recomendado: 5 a 8,3 min"}
 </span>
 
 </label>

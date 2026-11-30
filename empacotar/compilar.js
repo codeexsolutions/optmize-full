@@ -187,9 +187,10 @@ async function compilarServidor() {
  * máquina do cliente, e do jeito mais silencioso: o servidor não sobe.
  */
 function conferirNode() {
-  const embutido = path.join(PACOTE, "node.exe");
+  // Com nome próprio desde 2026-11-29 (ver NODE_EMBUTIDO, em preparar.js).
+  const embutido = path.join(PACOTE, "optimize-servidor.exe");
   if (!fs.existsSync(embutido)) {
-    console.error("compilar: o node.exe ainda não está em src-tauri/servidor.");
+    console.error("compilar: o optimize-servidor.exe (o Node embutido) ainda não está em src-tauri/servidor.");
     console.error("O bytecode precisa casar com ELE. Rode o preparar.js antes.");
     process.exit(1);
   }

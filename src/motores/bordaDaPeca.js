@@ -143,12 +143,15 @@ export function comBorda(peca, mm, corPedida) {
   const bordaCm = mm / 10;
   let guardado = peca._borda;
   const cor = corDaBorda(corPedida);
-  const chaveImg = `${mm}|${cor}|${peca.largura}|${peca.altura}`;
+  const chaveForma = `${mm}|${peca.largura}|${peca.altura}`;
+  const chaveImg = `${chaveForma}|${cor}`;
   if (!guardado || guardado.img !== peca.img || guardado.chave !== chaveImg) {
     const imagem = desenharBorda(peca.img, peca.largura, peca.altura, bordaCm,
       { ladoMaximo: 3000, ppcmMaximo: 60, soAnel: false, cor });
-    guardado = { img: peca.img, chave: chaveImg, imagem, embrulho: guardado ? guardado.embrulho : {} };
-    delete guardado.embrulho._cacheMascaras;
+    // Só a cor mudou: a forma é a mesma, e as máscaras do encaixe continuam valendo.
+    const mesmaForma = guardado && guardado.img === peca.img && guardado.chaveForma === chaveForma;
+    guardado = { img: peca.img, chave: chaveImg, chaveForma, imagem, embrulho: guardado ? guardado.embrulho : {} };
+    if (!mesmaForma) delete guardado.embrulho._cacheMascaras;
     Object.defineProperty(peca, "_borda", { value: guardado, writable: true, configurable: true, enumerable: false });
   }
   const embrulho = guardado.embrulho;

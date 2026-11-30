@@ -25,6 +25,16 @@ const { execFileSync } = require("child_process");
 
 const RAIZ = path.join(__dirname, "..");
 const DESTINO = path.join(RAIZ, "src-tauri", "servidor");
+/*
+ * O NODE EMBUTIDO TEM NOME PRÓPRIO (2026-11-29): `optimize-servidor.exe`, e
+ * não `node.exe`. Um Node do programa que fica órfão (o programa caiu, a
+ * instalação foi interrompida) segura a pasta `servidor\`, e o instalador não
+ * consegue trocar os arquivos — no PC de uma cliente com Windows 11 foram três
+ * reinícios até instalar. Com nome próprio, o instalador encerra ESTE processo
+ * pelo nome (ver `ganchos.nsh`) sem tocar num Node que a pessoa use para outra
+ * coisa. O nome tem de ser o mesmo em main.rs, compilar.js e ganchos.nsh.
+ */
+const NODE_EMBUTIDO = "optimize-servidor.exe";
 
 /**
  * As pastas do projeto que vão para dentro do instalador.
@@ -397,7 +407,7 @@ fs.mkdirSync(DESTINO, { recursive: true });
  * em texto, comentado, que é justamente o que aquele script existe para
  * evitar.
  */
-const FICAM = new Set([...LEVAR.map((item) => item.split(path.sep)[0]), "node.exe"]);
+const FICAM = new Set([...LEVAR.map((item) => item.split(path.sep)[0]), NODE_EMBUTIDO]);
 for (const item of fs.readdirSync(DESTINO)) {
   if (!FICAM.has(item)) fs.rmSync(path.join(DESTINO, item), { recursive: true, force: true });
 }
@@ -444,7 +454,7 @@ if (faltando.length > 0) {
 
 // O Node da máquina que compila. `process.execPath` é o caminho do node.exe
 // que está rodando este script — é ele que vai dentro do instalador.
-const node = copiarNode(path.join(DESTINO, "node.exe"));
+const node = copiarNode(path.join(DESTINO, NODE_EMBUTIDO));
 console.log(`node embutido: ${node.versao}`);
 
 // O node_modules segue o package-lock.json: lock mais novo que a cópia quer
@@ -528,7 +538,7 @@ console.log(`servidor preparado em src-tauri/servidor (${mb(tamanho(DESTINO))})`
   fs.cpSync(DESTINO, isolado, { recursive: true });
   const porta = 40000 + Math.floor(Math.random() * 20000);
   const env = { ...process.env, PORT: String(porta), OPTIMIZE_DADOS: dados };
-  const filho = spawn(path.join(isolado, "node.exe"), [path.join("servidor", "server.js")], {
+  const filho = spawn(path.join(isolado, NODE_EMBUTIDO), [path.join("servidor", "server.js")], {
     cwd: isolado, env, stdio: ["ignore", "ignore", "pipe"],
   });
   let erro = "";

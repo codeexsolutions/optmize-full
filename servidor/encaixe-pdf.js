@@ -372,7 +372,7 @@ const PRESERVAR_CMYK = process.env.OPTMIZE_PDF_CMYK === "1";
 
 /*
  * ===========================================================================
- * O PDF LEVA ATÉ 200 DPI NO TAMANHO IMPRESSO (2026-11-09)
+ * O PDF LEVA ATÉ 300 DPI NO TAMANHO IMPRESSO (200 em 2026-11-09, 300 em 2026-11-18)
  * ===========================================================================
  *
  * "Os PDFs estão tão pesados que está demorando na ripagem." A arte da
@@ -393,12 +393,19 @@ const PRESERVAR_CMYK = process.env.OPTMIZE_PDF_CMYK === "1";
  *   - A cor não muda: a redução acontece na mesma leitura que converte o
  *     perfil (ver "A ARTE CHEGA COMO VEIO").
  *
- * `OPTMIZE_PDF_DPI` troca o limite (ex.: 150, ou 300). Com 0, o PDF leva a
+ * `OPTMIZE_PDF_DPI` troca o limite (ex.: 150, ou 200). Com 0, o PDF leva a
  * arte inteira, como era antes.
+ *
+ * DE VOLTA A 300 DPI (2026-11-18): "a qualidade decaiu bastante, muitos
+ * clientes relataram — muito pixel". Os 200 dpi se viam no tecido, sim, nas
+ * letras e nos traços finos. O padrão voltou a 300 dpi, que é o dpi em que a
+ * arte da produção já chega: na prática ela vai intocada outra vez, e só o
+ * que passar de 330 dpi (300 + `FOLGA_DO_DPI`) desce para 300. Quem quiser a
+ * ripagem mais leve de novo usa `OPTMIZE_PDF_DPI=200`.
  */
 const DPI_MAXIMO = (() => {
   const valor = Number(process.env.OPTMIZE_PDF_DPI);
-  return process.env.OPTMIZE_PDF_DPI !== undefined && Number.isFinite(valor) && valor >= 0 ? valor : 200;
+  return process.env.OPTMIZE_PDF_DPI !== undefined && Number.isFinite(valor) && valor >= 0 ? valor : 300;
 })();
 const FOLGA_DO_DPI = 1.1;
 

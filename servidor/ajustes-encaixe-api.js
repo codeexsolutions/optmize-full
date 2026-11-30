@@ -54,8 +54,10 @@ function limpar(cru) {
     sentido: SENTIDOS.has(a.sentido) ? a.sentido : null,
     // 0 é "sem limite", que é o campo vazio na tela.
     comprimento: numero(a.comprimento, 0, 1_000_000),
-    // `null` quando a pessoa não mexeu: aí vale a sugestão pelo trabalho.
-    tempo: numero(a.tempo, 1, 300),
+    // O tempo de procura em segundos (a tela mostra em minutos), de 30 s a
+    // 15 min. `null` quando a pessoa não mexeu: aí vale o padrão de 5 min.
+    // O `tempo` antigo saiu de propósito: era a sugestão de 10–300 s.
+    tempoS: numero(a.tempoS, 30, 900),
   };
   return Object.fromEntries(Object.entries(ajustes).filter(([, v]) => v !== null));
 }

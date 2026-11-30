@@ -46,7 +46,6 @@ import {
   renomearPedido, temVariosPedidos, ultimoPedido,
 } from "./pedidos";
 import { normalizarSigla, siglaDaPeca } from "../motores/siglaDoPedido";
-import { tempoSugerido } from "./tempoSugerido";
 import { bordaDoCampo, comBorda, contornoVetorialDaBorda, corDaBorda } from "../motores/bordaDaPeca";
 export function montarProducao(raiz, irPara) {
 const escopo = criarEscopo(raiz);
@@ -269,18 +268,63 @@ const encaixeEspacoYInput = document.getElementById("encaixe-espaco-y");
 const encaixeBordaInput = document.getElementById("encaixe-borda");
 const bordaPedida = () => bordaDoCampo(encaixeBordaInput?.value);
 /*
- * A COR DO CONTORNO: um dos botões de cor do modal (`data-borda-cor`), só as
- * cores de `CORES_DA_BORDA`. Preto até alguém escolher outra.
+ * A COR DO CONTORNO: uma das opções do seletor do modal (`data-borda-cor`),
+ * só as cores de `CORES_DA_BORDA`. Preto até alguém escolher outra. O
+ * seletor é o mesmo `.jeito` do Complementar: abre no clique, fecha ao
+ * escolher, no Esc ou ao clicar fora; as setas andam entre as opções.
  */
+const bordaCorCaixa = document.getElementById("borda-cor-caixa");
+const bordaCorBotao = document.getElementById("borda-cor-botao");
+const bordaCorLista = document.getElementById("borda-cor-lista");
 let corDaBordaEscolhida = corDaBorda();
 function marcarCorDaBorda() {
-  document.querySelectorAll("[data-borda-cor]").forEach((botao) => {
-    botao.setAttribute("aria-pressed", String(corDaBorda(botao.dataset.bordaCor) === corDaBordaEscolhida));
+  let escolhida = null;
+  document.querySelectorAll("[data-borda-cor]").forEach((opcao) => {
+    const e = corDaBorda(opcao.dataset.bordaCor) === corDaBordaEscolhida;
+    opcao.setAttribute("aria-selected", String(e));
+    if (e) escolhida = opcao;
   });
+  if (!escolhida || !bordaCorBotao) return;
+  const nome = escolhida.dataset.nome || corDaBordaEscolhida;
+  document.getElementById("borda-cor-nome").textContent = nome;
+  document.getElementById("borda-cor-amostra").style.background = escolhida.dataset.bordaCor;
+  bordaCorBotao.setAttribute("aria-label", `Cor do contorno: ${nome}`);
 }
-function escolherCorDaBorda(cor) {
+function escolherCorDaBorda(cor, { aoVivo = true } = {}) {
   corDaBordaEscolhida = corDaBorda(cor);
   marcarCorDaBorda();
+  if (aoVivo) recolorirContornoDoEncaixe();
+}
+/*
+ * Trocar a cor vale NA HORA para o encaixe que está na mesa: a cor não muda a
+ * forma da peça, então não há o que optmizar de novo. Cada peça posta ganha a
+ * imagem com a faixa na cor nova e a mesa é redesenhada; o PDF já sai com a
+ * cor do `item.bordaCor`. Só mexe na peça que ainda é a mesma arte da lista.
+ */
+function recolorirContornoDoEncaixe() {
+  const r = ultimoResultado;
+  if (!r || !(r.bordaMm > 0) || !Array.isArray(r.posicoes)) return;
+  const cor = corDaBordaEscolhida;
+  if (r.bordaCor === cor) return;
+  for (const pos of r.posicoes) {
+    const peca = pecasEncaixe[pos.item?.indice];
+    if (!peca || !pos.item.imgSemBorda || peca.img !== pos.item.imgSemBorda) continue;
+    const embrulho = comBorda(peca, r.bordaMm, cor);
+    if (embrulho === peca) continue;
+    pos.item.img = embrulho.img;
+    pos.item.bordaCor = cor;
+  }
+  r.bordaCor = cor;
+  redesenharEncaixe();
+}
+function abrirCorDaBorda(abrir) {
+  if (!bordaCorCaixa) return;
+  bordaCorCaixa.classList.toggle("aberto", abrir);
+  bordaCorBotao.setAttribute("aria-expanded", String(abrir));
+  if (abrir) {
+    const atual = bordaCorLista.querySelector('[aria-selected="true"]');
+    (atual || bordaCorLista.firstElementChild).focus();
+  }
 }
 const encaixeComprimentoInput = document.getElementById("encaixe-comprimento");
 const encaixeTempoInput = document.getElementById("encaixe-tempo");
@@ -1491,7 +1535,7 @@ function vestirArea(estado) {
     voltar(encaixeEspacoInput, estado.campos.espaco);
     voltar(encaixeEspacoYInput, estado.campos.espacoY);
     voltar(encaixeBordaInput, estado.campos.borda);
-    if (estado.campos.bordaCor) escolherCorDaBorda(estado.campos.bordaCor);
+    if (estado.campos.bordaCor) escolherCorDaBorda(estado.campos.bordaCor, { aoVivo: false });
     voltar(encaixeComprimentoInput, bancadaGuardada(estado.campos.comprimento));
     voltar(encaixeGiroTodasSelect, estado.campos.giro);
     if (SENTIDOS.includes(estado.campos.sentido)) sentidoUnico = estado.campos.sentido;
@@ -2273,9 +2317,6 @@ function atualizarPainelDoTrabalho() {
   // leitura quem manda é o carregamento, que a desliga e religa no fim.
   if (btnLimparPecas && !carregamentoAtivo) btnLimparPecas.disabled = arquivos === 0;
 
-  if (!tempoAjustadoPeloUsuario && copias > 0) {
-    encaixeTempoInput.value = tempoSugerido(pecasEncaixe);
-  }
 
   // Com resultado na tela, quem manda na faixa é o resultado.
   if (ultimoResultado) return;
@@ -3385,10 +3426,21 @@ escopo.ouvir(btnPararBusca, "click", () => {
   btnPararBusca.textContent = "Encerrando…";
 });
 
-/** Quanto tempo a busca pode ficar tentando, do campo da tela. */
+/*
+ * Quanto tempo a busca pode ficar tentando, do campo da tela — que é em
+ * MINUTOS desde 2026-11-29 (pedido do dono). Nasce em 5 min (300 s); o
+ * recomendado na tela é de 5 a 8,3 min (300 a 500 s). Vai de 30 s a 15 min.
+ * A sugestão automática pelo tamanho do lote (`tempoSugerido`) saiu: ela
+ * escrevia 10–180 s por cima do padrão.
+ */
+const TEMPO_PADRAO_S = 300;
+function tempoDeProcuraS() {
+  const minutos = Number(String(encaixeTempoInput.value).replace(",", "."));
+  const segundos = minutos > 0 ? minutos * 60 : TEMPO_PADRAO_S;
+  return Math.min(900, Math.max(30, Math.round(segundos)));
+}
 function tempoDeProcuraMs() {
-  const segundos = Number(encaixeTempoInput.value);
-  return Math.min(300, Math.max(1, segundos || 5)) * 1000;
+  return tempoDeProcuraS() * 1000;
 }
 
 /**
@@ -3548,11 +3600,11 @@ function mostrarAndamento(estado, aprendido) {
   const naFila = filaDeArquivos.reduce((soma, f) => soma + f.files.length, 0);
   if (naFila > 0) partes.push(`${naFila} arquivo(s) na fila`);
   /*
-    NA TELA, SÓ AS TENTATIVAS E O MELHOR (pedido do dono, 2026-10-27). Tempo,
-    núcleos, recomeços, memória e fila são números de quem cuida do motor: vão
-    no `title`, para quem passar o mouse, e não na linha que o cliente lê.
+    NA TELA, SÓ AS TENTATIVAS (pedido do dono, 2026-10-27; a melhor metragem
+    saiu em 2026-11-29). Metragem, tempo, núcleos, recomeços, memória e fila
+    vão no `title`, para quem passar o mouse, e não na linha que o cliente lê.
   */
-  encaixeAndamento.textContent = `tentativa ${estado.tentativas} · melhor: ${metros}`;
+  encaixeAndamento.textContent = `${formatarNumero(estado.tentativas, 0)} tentativa${estado.tentativas === 1 ? "" : "s"}`;
   encaixeAndamento.title = partes.join(" · ");
   const titulo = estado.fase === "perseguindo" ? "Buscando alcançar o melhor já conhecido"
     : estado.fase === "encolhendo" ? "Encolhendo o rolo"
@@ -3866,9 +3918,6 @@ async function optmizar({
     }
     pecasEncaixe.forEach((peca, i) => { peca.ocupacao = pecasNoEncaixe[i]._cacheMascaras.ocupacao; });
     itens.forEach((item) => { item.mascaras = pecasNoEncaixe[item.indice]._cacheMascaras; });
-    // Agora a área é a da silhueta: a sugestão pode mudar (arte em prancheta
-    // grande que era tira). Ver src/producao/tempoSugerido.js.
-    if (!tempoAjustadoPeloUsuario) encaixeTempoInput.value = tempoSugerido(pecasEncaixe);
 
     const assinatura = assinaturaDoTrabalho(pecasNoEncaixe, larguraTecido);
     // O mesmo formato que vira a assinatura, mas sem arredondar para caber
@@ -5717,6 +5766,7 @@ function abrirAjustes() {
 
 function fecharAjustes(devolverFoco) {
   if (modalAjustes.classList.contains("hidden")) return;
+  abrirCorDaBorda(false);
   modalAjustes.classList.add("saindo");
   document.body.classList.remove("modal-aberto");
   clearTimeout(saidaDoModalAjustes);
@@ -6472,8 +6522,21 @@ for (const op of sentidoOpcoes) {
  * dito na tela.
  */
 escopo.ouvir(encaixeGiroTodasSelect, "change", marcarGiro);
-document.querySelectorAll("[data-borda-cor]").forEach((botao) => {
-  escopo.ouvir(botao, "click", () => escolherCorDaBorda(botao.dataset.bordaCor));
+escopo.ouvir(bordaCorBotao, "click", () => abrirCorDaBorda(!bordaCorCaixa.classList.contains("aberto")));
+document.querySelectorAll("[data-borda-cor]").forEach((opcao) => {
+  const escolher = () => { escolherCorDaBorda(opcao.dataset.bordaCor); abrirCorDaBorda(false); bordaCorBotao.focus(); };
+  escopo.ouvir(opcao, "click", escolher);
+  escopo.ouvir(opcao, "keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); escolher(); }
+    if (e.key === "ArrowDown") { e.preventDefault(); (opcao.nextElementSibling || opcao).focus(); }
+    if (e.key === "ArrowUp") { e.preventDefault(); (opcao.previousElementSibling || opcao).focus(); }
+    // Esc fecha só a lista, não o modal Optmizar inteiro.
+    if (e.key === "Escape") { e.stopPropagation(); abrirCorDaBorda(false); bordaCorBotao.focus(); }
+    if (e.key === "Tab") abrirCorDaBorda(false);
+  });
+});
+escopo.ouvir(document, "mousedown", (e) => {
+  if (bordaCorCaixa.classList.contains("aberto") && !bordaCorCaixa.contains(e.target)) abrirCorDaBorda(false);
 });
 marcarCorDaBorda();
 
@@ -6507,7 +6570,9 @@ function guardarAjustes() {
     giro: encaixeGiroTodasSelect.value,
     sentido: sentidoUnico,
     comprimento: Number(encaixeComprimentoInput.value) || 0,
-    tempo: tempoAjustadoPeloUsuario ? Number(encaixeTempoInput.value) : null,
+    // Em segundos, com nome novo: o `tempo` antigo (10–300 s da sugestão)
+    // não volta por cima do padrão de 5 min.
+    tempoS: tempoAjustadoPeloUsuario ? tempoDeProcuraS() : null,
   };
   // Sem esperar e sem aviso: falhar em guardar não pode atrasar o encaixe,
   // só faz o próximo modal abrir como abria antes.
@@ -6532,14 +6597,15 @@ async function lerAjustesGuardados() {
   if (ajustes.largura) encaixeLarguraInput.value = ajustes.largura;
   if (ajustes.espaco !== undefined) encaixeEspacoInput.value = ajustes.espaco;
   if (ajustes.espacoY !== undefined) encaixeEspacoYInput.value = ajustes.espacoY;
-  if (ajustes.borda !== undefined && encaixeBordaInput) encaixeBordaInput.value = ajustes.borda;
-  if (ajustes.bordaCor) escolherCorDaBorda(ajustes.bordaCor);
+  // O contorno NÃO volta do último encaixe: começa sempre em 0 (pedido do dono,
+  // 2026-11-18). Esquecer um contorno ligado gastaria mídia sem ninguém ver.
+  if (ajustes.bordaCor) escolherCorDaBorda(ajustes.bordaCor, { aoVivo: false });
   if (ajustes.comprimento !== undefined) encaixeComprimentoInput.value = bancadaGuardada(ajustes.comprimento) || "";
   if (SENTIDOS.includes(ajustes.sentido)) sentidoUnico = ajustes.sentido;
   if (ajustes.giro) encaixeGiroTodasSelect.value = ajustes.giro;
   marcarGiro();
-  if (ajustes.tempo) {
-    encaixeTempoInput.value = ajustes.tempo;
+  if (ajustes.tempoS > 0) {
+    encaixeTempoInput.value = String(Math.round((ajustes.tempoS / 60) * 10) / 10);
     tempoAjustadoPeloUsuario = true;
   }
   atualizarPainelDoTrabalho();
