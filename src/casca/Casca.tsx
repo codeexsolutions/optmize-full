@@ -33,6 +33,7 @@ import { Menu } from "./Menu";
 import { Entrar } from "../telas/Entrar";
 import { encerrarEntrada, tocarAbertura, tocarSaida } from "../telas/Entrada";
 import { Espera } from "../telas/Espera";
+import { CobrancaDoDia10 } from "./CobrancaDoDia10";
 import { ProvedorDeEscopos } from "./Escopos";
 import { useSessao } from "./usuario";
 import { ProvedorDeDialogo } from "./Dialogo";
@@ -304,6 +305,13 @@ export function Casca() {
         </div>
       </main>
       <JanelaComoUsar />
+      {/*
+        A COBRANÇA DO DIA 10: por cima do programa, sem trancar nada. Ver
+        `CobrancaDoDia10.tsx` — só o dono paga; o operador não vê.
+      */}
+      {sessao.acesso?.cobrar && sessao.usuario?.papel === "dono" && (
+        <CobrancaDoDia10 aoConferir={sessao.conferir} />
+      )}
     </div>
     </ProvedorDoEspacoDoCabecalho>
     </ProvedorDeDialogo>

@@ -77,6 +77,8 @@ export interface Acesso {
   plano: string;
   /** O backend diz que há checkout para pagar agora (ver `payable`). */
   podePagar?: boolean;
+  /** A mensalidade do dia 10 está em aberto. Abre o modal, NÃO tranca. */
+  cobrar?: boolean;
   status: string;
   conferidoEm: string;
 }

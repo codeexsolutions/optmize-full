@@ -429,6 +429,8 @@ function aplicarResposta(dados) {
       motivo: a.blockedReason || null,
       plano: a.planName || "",
       podePagar: Boolean(a.payable),
+      /** Mensalidade do dia 10 em aberto: o modal da cobrança, sem trancar nada. */
+      cobrar: Boolean(a.paymentDue),
       status: a.status || "none",
       conferidoEm: new Date().toISOString(),
     },
@@ -936,6 +938,31 @@ rotas.post("/pagar", async (_req, res) => {
   }
   const dados = await resposta.json().catch(() => ({}));
   if (resposta.ok && dados.checkoutUrl) abrirPagamento(dados.checkoutUrl);
+  res.status(resposta.status).json(dados);
+});
+
+/**
+ * O PIX DA TELA DE BLOQUEIO: a cobrança do plano, para pagar sem sair do
+ * programa. O backend reaproveita a que estiver em aberto.
+ */
+rotas.post("/cobranca", (_req, res) => repassar(res, "/billing/cobranca", { method: "POST" }));
+
+/** "Já caiu?" Pago, renova o acesso aqui antes de responder, e a tela abre. */
+rotas.get("/cobranca/:id", async (req, res) => {
+  let resposta;
+  try {
+    resposta = await pedirComToken(`/billing/cobranca/${encodeURIComponent(req.params.id)}`);
+  } catch {
+    return res.status(503).json({
+      code: "sem_rede",
+      message: "O Optmize não conseguiu falar com o servidor. Confira a internet.",
+    });
+  }
+  if (!resposta) {
+    return res.status(401).json({ code: "fora", message: "Entre na conta de novo." });
+  }
+  const dados = await resposta.json().catch(() => ({}));
+  if (resposta.ok && dados.pago) await renovar();
   res.status(resposta.status).json(dados);
 });
 
