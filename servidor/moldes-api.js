@@ -160,6 +160,11 @@ router.put("/:id", (req, res) => {
 });
 
 router.delete("/:id", (req, res) => {
+  // A ordem de corte aponta para o molde: apagá-lo deixaria a ordem sem peça.
+  const temCorte = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'corte_ordens'").get();
+  const ordem = temCorte && db.prepare("SELECT numero FROM corte_ordens WHERE molde_id = ? LIMIT 1").get(req.params.id);
+  if (ordem) return res.status(409).json({ error: `Este molde é usado pela ordem de corte ${ordem.numero}.` });
+
   // Guarda os nomes antes: depois do DELETE as linhas já não existem para
   // consultar, e as imagens ficariam ocupando disco à toa.
   const arquivos = db.prepare(`

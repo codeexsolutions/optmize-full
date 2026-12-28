@@ -28,9 +28,10 @@ import {
 } from "../motores/medidaDoArquivo";
 import { lerQuantidadeDoNome } from "../motores/nomeDeArquivo";
 import {
-  bancadasDoResultado, cortesEntreBancadas, desenharEncaixe, desenharMidiaVazia,
+  bancadasDoResultado, cortesEntreBancadas, desenharEncaixe, desenharMidiaVazia, escalaDaMesa, REGUA_DA_MESA,
   alcanceDoRascunho, desenharRascunho, prepararMiniaturas, prepararPrevias, previaDaArte,
 } from "../motores/desenhoDoEncaixe";
+import { padraoAtual, useSaidaDoRip } from "../estado/saidaDoRip";
 import { adiantarArtesSemFundo, arteDesenhadaDaPeca, chaveDaArte, giroDaPosicao, prepararArtes, tirarFundoDosArquivos } from "../motores/exportarEncaixe";
 import { ladoDaPrevia } from "../motores/resolucaoDaArte";
 import {
@@ -41,6 +42,12 @@ import { coresDePeca } from "../utils/coresDePeca";
 import { carregarImagem } from "../utils/arquivoDeImagem";
 import { respirarNaTela } from "../utils/respirar";
 import { criarEscopo } from "./escopo";
+import {
+  arquivoDoRisco, cruzamentosDoRisco, ehArquivoDeCorte, ehGabarito, gabaritoDe, lerMoldeDeCorte, moldeNaMedida, montarRisco, nomeDoMolde,
+} from "./risco";
+import { PONTA_DO_ENFESTO } from "../telas/corte/calcular";
+import { useRisco } from "../estado/risco";
+import { ordenarTamanhos } from "../motores/corteAama";
 import {
   corDoPedido, marcaParaOPdf, marcarLote, marcasDoRisco, pedidoDe, pedidosDaReposicao,
   renomearPedido, temVariosPedidos, ultimoPedido,
@@ -339,16 +346,7 @@ const encaixeGiroTodasSelect = document.getElementById("encaixe-giro-todas");
  */
 let sentidoUnico = 0;
 const SENTIDOS = [0, 90, 180, 270];
-const encaixeBarraGrupo = document.getElementById("encaixe-barra-grupo");
-const encaixeGrupoConta = document.getElementById("encaixe-grupo-conta");
-const btnEncaixeCriarGrupo = document.getElementById("btn-encaixe-criar-grupo");
-const btnEncaixeTirarGrupo = document.getElementById("btn-encaixe-tirar-grupo");
-const btnEncaixeLimparSelecao = document.getElementById("btn-encaixe-limpar-selecao");
-const btnEncaixeMarcarTodas = document.getElementById("btn-encaixe-marcar-todas");
-const encaixeGiroLote = document.getElementById("encaixe-giro-lote");
-const encaixeQtdLote = document.getElementById("encaixe-qtd-lote");
 const encaixeQtdTodas = document.getElementById("encaixe-qtd-todas");
-const btnEncaixeQtdTodas = document.getElementById("btn-encaixe-qtd-todas");
 /*
  * O JEITO DE ENCAIXAR E A UNIDADE DO MOLDE SAÍRAM DO CONFERE DO OPTMIZAR.
  *
@@ -362,7 +360,6 @@ const MODO_DE_ENCAIXE = "auto";
 const UNIDADE_DO_MOLDE = null;
 const encaixeGuardadoAviso = document.getElementById("encaixe-guardado-aviso");
 const encaixeFilesInput = document.getElementById("encaixe-files");
-const btnLimparPecas = document.getElementById("btn-limpar-pecas");
 const btnOptmizarDeNovo = document.getElementById("btn-optmizar-de-novo");
 // Há leitura de arquivos em curso. Declarado aqui, e não junto do relógio do
 // carregamento lá embaixo, porque `atualizarPainelDoTrabalho` o lê para
@@ -370,6 +367,8 @@ const btnOptmizarDeNovo = document.getElementById("btn-optmizar-de-novo");
 let carregamentoAtivo = false;
 /** Arquivos que chegaram com um trabalho rodando; entram quando ele acabar (ver `seguirFila`). */
 let filaDeArquivos = [];
+/** As folhas do que está sendo lido agora: `{ nome, pecas }` por arquivo; `null` fora da leitura. */
+let chegando = null;
 /**
  * O `optmizar` já marcou a rodada seguinte (a conferência pediu, ou a busca
  * quebrou e vai pela caixa). Entre uma e outra não há carregamento ativo, e a
@@ -379,20 +378,19 @@ let rodadaMarcada = false;
 /** O encaixe guardado que o aviso "Usar o melhor de antes" oferece agora (ver `ofertaAindaServe`). */
 let ofertaDoGuardado = null;
 const encaixePecasBody = document.getElementById("encaixe-pecas-body");
+const modalPeca = document.getElementById("modal-peca");
+const modalPecaCorpo = document.getElementById("modal-peca-corpo");
 const encaixeContagem = document.getElementById("encaixe-contagem");
 const encaixeNumeros = document.getElementById("encaixe-numeros");
-const encaixeResumoLateral = document.getElementById("encaixe-resumo-lateral");
-const encaixeAvisoCor = document.getElementById("encaixe-aviso-cor");
 const encaixeError = document.getElementById("encaixe-error");
 const btnEncaixar = document.getElementById("btn-encaixar");
+const btnEncaixarRotulo = document.getElementById("btn-encaixar-rotulo"); // só o texto: o ícone fica
 const btnPararBusca = document.getElementById("btn-parar-busca");
 const encaixeAndamento = document.getElementById("encaixe-andamento");
 const encaixeCarregamento = document.getElementById("encaixe-carregamento");
-const encaixeLoadingEtapa = document.getElementById("encaixe-loading-etapa");
 const encaixeLoadingTitulo = document.getElementById("encaixe-loading-titulo");
-const encaixeLoadingDetalhe = document.getElementById("encaixe-loading-detalhe");
 const encaixeLoadingTempo = document.getElementById("encaixe-loading-tempo");
-const encaixeLoadingPecas = document.getElementById("encaixe-loading-pecas");
+const encaixeLoadingPc = document.getElementById("encaixe-loading-pc");
 const encaixeLoadingFill = document.getElementById("encaixe-loading-fill");
 const encaixeLoadingBarra = encaixeCarregamento.querySelector(".encaixe-loading-barra");
 const encaixeResultado = document.getElementById("encaixe-resultado");
@@ -403,6 +401,12 @@ const encaixeCanvas = document.getElementById("encaixe-canvas");
 const encaixeCanvasVazio = document.getElementById("encaixe-canvas-vazio");
 const btnExportar = document.getElementById("btn-exportar");
 const btnExportarRotulo = document.getElementById("btn-exportar-rotulo");
+const btnRipar = document.getElementById("btn-ripar");
+/** Exportar e Ripar mandam o risco para a produção: os dois travam e soltam juntos. */
+function travarSaidas(travada) {
+  if (btnExportar) btnExportar.disabled = travada;
+  if (btnRipar) btnRipar.disabled = travada;
+}
 const ROTULO_EXPORTAR = "Exportar";
 
 // Cada peça: { id, nome, src, img, pxW, pxH, largura, altura, qtd, giro }
@@ -414,17 +418,29 @@ let ultimoResultado = null;
    não junto do resto do complemento, porque `guardarResultado` o zera. */
 let antesDoComplemento = null;
 
-/* Há encaixe na tela que dá para complementar? É o que vira o Optmizar. */
+/* A lista é só de molde (PLT, DXF)? Então o trabalho é um risco de corte. */
+const emRisco = () => pecasEncaixe.length > 0 && pecasEncaixe.every((p) => p.molde);
+
+/* As áreas que são um enfesto do pedido: `{ numero, tecido, camadas: { cor: folhas } }`. */
+const enfestos = new Map();
+const folhasDoEnfesto = (e) => Object.entries(e.camadas).map(([cor, n]) => `${cor} ${n} ${n === 1 ? "folha" : "folhas"}`).join(", ");
+const nomeDoEnfesto = (e) => [`Enfesto ${e.numero}`, e.tecido, folhasDoEnfesto(e)].filter(Boolean).join(" · ");
+
+/* Há encaixe na tela que dá para complementar? É o que vira o Optmizar. No
+   risco não: as artes da Galeria não se misturam com molde. */
 const podeComplementar = () => !!ultimoResultado && !ultimoResultado.sobreposto
-  && ultimoResultado.posicoes.length > 0;
+  && ultimoResultado.posicoes.length > 0 && !emRisco();
 
 /** O botão principal diz o que o clique vai fazer. */
 function atualizarBotaoPrincipal() {
   const complementar = podeComplementar();
-  btnEncaixar.textContent = complementar ? "Complementar" : "Optmizar";
-  btnEncaixar.title = complementar
+  const risco = emRisco();
+  btnEncaixarRotulo.textContent = risco ? "Risco" : complementar ? "Complementar" : "Optmizar";
+  document.getElementById("btn-encaixar-icone").setAttribute("href", risco ? "icones.svg#scissors" : "icones.svg#puzzle");
+  btnEncaixar.title = risco ? "Montar o risco de corte com os moldes da lista" : complementar
     ? "Pôr peças nos espaços que sobraram, sem mexer no encaixe"
     : "";
+  document.querySelector(".encaixe-pe-acoes").toggleAttribute("data-risco", risco);
   // Refazer o risco inteiro continua à mão: a pessoa pode ter juntado mais
   // peças depois do encaixe, e o Complementar só mexe nos vãos.
   btnOptmizarDeNovo.classList.toggle("hidden", !complementar);
@@ -521,7 +537,7 @@ function guardarResultado(valor, { semJanela = false } = {}) {
   // Durante a busca o botão diz "Procurando…"; quem o devolve é o fim dela.
   if (!btnEncaixar.disabled) atualizarBotaoPrincipal();
   if (!btnExportar) return valor;
-  btnExportar.disabled = !valor || !!producaoTravada();
+  travarSaidas(!valor || !!producaoTravada());
   return valor;
 }
 
@@ -554,7 +570,7 @@ function conferirPelaArte(valor, semJanela = false) {
      * pela caixa (as peças em quadrados) sempre que a conferência pela arte
      * achava peça encostando em peça. Corrigido em 2026-10-21.
      */
-    if (btnExportar) btnExportar.disabled = true;
+    travarSaidas(true);
     redesenharRisco();
   };
   valor.conferido = conferirEncaixePelaArte(valor, { folga, deveParar: () => ultimoResultado !== valor })
@@ -562,7 +578,7 @@ function conferirPelaArte(valor, semJanela = false) {
       if (res.parado || ultimoResultado !== valor) return res;
       valor.conferencia = { estado: res.ok ? "ok" : "falhou", folga, ...res };
       if (!res.ok) travar(recadoDaConferencia(valor, res, folga));
-      else if (btnExportar) btnExportar.disabled = !!producaoTravada();
+      else travarSaidas(!!producaoTravada());
       return res;
     })
     .catch((erro) => {
@@ -603,7 +619,7 @@ function recusouPorTrava() {
   const motivo = producaoTravada();
   if (!motivo) return false;
   mostrarErroEncaixe(motivo, "aviso");
-  if (btnExportar) btnExportar.disabled = true;
+  travarSaidas(true);
   return true;
 }
 
@@ -611,10 +627,28 @@ function recusouPorTrava() {
 // dela: parar de sugerir sozinho, senão trocar de tamanho de lote no meio do
 // ajuste manual apagaria o que ela acabou de escrever.
 let tempoAjustadoPeloUsuario = false;
-escopo.ouvir(encaixeTempoInput, "input", () => { tempoAjustadoPeloUsuario = true; });
+// Digitado com ESTA lista de peças na tela: aí nem a recomendação passa por cima.
+let tempoDigitadoAgora = false;
+escopo.ouvir(encaixeTempoInput, "input", () => { tempoAjustadoPeloUsuario = true; tempoDigitadoAgora = true; });
 
 // Paleta usada para diferenciar as peças no desenho (uma cor por imagem).
 const CORES_PECA = coresDePeca();
+
+// Outra largura de mídia é outro trabalho: a recomendação acompanha.
+/** O padrão de trabalho traz a largura e o espaçamento dele, quando os tem. Só ao escolher ou salvar: abrir o programa não mexe em nada. */
+function vestirPadrao(padrao) {
+  for (const [campo, valor] of [[encaixeLarguraInput, padrao.largura], [encaixeEspacoInput, padrao.espacoX], [encaixeEspacoYInput, padrao.espacoY]]) {
+    if (!campo || valor === null || Number(campo.value) === valor) continue;
+    campo.value = String(valor);
+    campo.dispatchEvent(new Event("input", { bubbles: true }));
+    campo.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+}
+escopo.aoSair(useSaidaDoRip.subscribe((agora, antes) => {
+  const novo = padraoAtual(agora);
+  if (novo !== padraoAtual(antes)) vestirPadrao(novo);
+}));
+escopo.ouvir(encaixeLarguraInput, "change", () => { void recomendarTempo(); if (folhasNaMesa.length) redesenharMesaVazia(); });
 
 // ==================== ERROS ====================
 
@@ -828,8 +862,37 @@ async function lerArtePDFdoArquivo(file) {
 
 const ehMoldeVetorial = (file) => ehArquivoDeMolde(file);
 
+/** O PLT ou DXF: uma linha por peça de cada tamanho, com o contorno exato guardado em `molde`. */
+async function lerPecasDeCorte(file, gabarito) {
+  const lido = await lerMoldeDeCorte(file, gabarito).catch((e) => { throw new Error(`"${file.name}": ${e.message}`); });
+  if (!lido.pecas.length) throw new Error(`"${file.name}": não achei nenhuma peça fechada no arquivo.`);
+  const pecas = [];
+  for (const molde of lido.pecas) {
+    const imagem = moldeParaImagem(molde, CORES_PECA[(pecasEncaixe.length + pecas.length) % CORES_PECA.length], { justo: true });
+    const img = await carregarImagem(imagem.src);
+    pecas.push({
+      id: proximoIdPeca++,
+      nome: nomeDoMolde(molde),
+      src: imagem.src,
+      miniatura: await miniaturaDaArte(img),
+      img,
+      pxW: imagem.pxW,
+      pxH: imagem.pxH,
+      largura: molde.largura,
+      altura: molde.altura,
+      qtd: molde.quantidade,
+      qtdDoArquivo: false,
+      giro: "180",
+      contorno: "auto",
+      origem: lido.origem,
+      molde,
+    });
+  }
+  return { pecas, avisos: lido.avisos };
+}
+
 /**
- * Carrega um molde vetorial (DXF ou PLT): cada peça fechada do arquivo vira
+ * Carrega um molde vetorial (o SVG; PLT e DXF são do risco, acima): cada peça fechada do arquivo vira
  * uma linha na tabela, já com a medida real em centímetros que veio do
  * desenho — não precisa digitar largura. O molde é desenhado numa imagem de
  * fundo transparente, então daqui pra frente ele segue o mesmo caminho de um
@@ -892,7 +955,6 @@ async function mandarMoldeParaOEncaixe(nomeDoMolde, tamanho, pecas, unidades) {
   const totalAntes = pecasEncaixe.length;
   iniciarCarregamentoArquivos(pecas.length, "molde salvo");
   btnEncaixar.disabled = true;
-  btnLimparPecas.disabled = true;
 
   try {
     for (let indice = 0; indice < pecas.length; indice++) {
@@ -943,7 +1005,6 @@ async function mandarMoldeParaOEncaixe(nomeDoMolde, tamanho, pecas, unidades) {
     throw err;
   } finally {
     btnEncaixar.disabled = false;
-    btnLimparPecas.disabled = pecasEncaixe.length === 0;
   }
 }
 
@@ -1088,7 +1149,6 @@ async function mandarProjetoParaOEncaixe(nomeDoProjeto, pecas, unidades, pedidos
   const totalAntes = pecasEncaixe.length;
   iniciarCarregamentoArquivos(pecas.length, "projeto salvo");
   btnEncaixar.disabled = true;
-  btnLimparPecas.disabled = true;
 
   try {
     // Primeiro as imagens, todas, e só depois o fundo — em lote, nos workers.
@@ -1221,7 +1281,6 @@ async function mandarProjetoParaOEncaixe(nomeDoProjeto, pecas, unidades, pedidos
     throw err;
   } finally {
     btnEncaixar.disabled = false;
-    btnLimparPecas.disabled = pecasEncaixe.length === 0;
   }
 }
 
@@ -1299,6 +1358,15 @@ async function adicionarArquivos(files) {
   if (!files || files.length === 0) return; // nada a fazer, e o painel nem abre
   if (carregamentoAtivo || rodadaMarcada) return entrarNaFila(files);
 
+  // O .adsx não é peça: acompanha o PLT dele.
+  const gabaritos = files.filter(ehGabarito);
+  files = files.filter((f) => !ehGabarito(f));
+  if (files.length === 0) {
+    mostrarErroEncaixe("O .adsx sozinho não traz os contornos. Jogue junto o PLT do mesmo modelo.", "aviso");
+    return;
+  }
+  const desenhosDeCorte = files.filter(ehArquivoDeCorte);
+
   // O Encaixe não pergunta de qual pedido é o lote: entra no do último que
   // entrou (P1 numa lista vazia).
   const pedido = ultimoPedido(pecasEncaixe);
@@ -1311,10 +1379,9 @@ async function adicionarArquivos(files) {
   const naoEntraram = [];
   const totalAntes = pecasEncaixe.length;
   const labelArquivos = encaixeFilesInput.closest(".file-label");
-  iniciarCarregamentoArquivos(files.length, "arquivo");
+  iniciarCarregamentoArquivos(files.length, "arquivo", files.map((f) => f.name));
   encaixeFilesInput.disabled = true;
   btnEncaixar.disabled = true;
-  btnLimparPecas.disabled = true;
   if (labelArquivos) labelArquivos.classList.add("carregando-arquivos");
 
   try {
@@ -1358,6 +1425,17 @@ async function adicionarArquivos(files) {
       await preparoDeFundo.catch(() => {});
     }
 
+    /*
+     * CADA ARQUIVO ENTRA NA TABELA ASSIM QUE FICA PRONTO, no lugar dele: a
+     * ordem é a dos arquivos, e não a de quem terminou primeiro. Num lote
+     * grande a tabela é redesenhada no máximo umas seis vezes por segundo.
+     */
+    let mostradoEm = 0;
+    const mostrarProntas = () => {
+      pecasEncaixe.splice(totalAntes, Infinity, ...prontas.filter(Boolean).flat());
+      marcarLote(pecasEncaixe, totalAntes, pedido);
+    };
+
     let lidos = 0;
     atualizarCarregamentoArquivo(0, files.length, files[0].name);
     await emParalelo(files.length, juntasNaLeitura(files.length), async (indice) => {
@@ -1369,6 +1447,10 @@ async function adicionarArquivos(files) {
           // desfazia. Na tela de Moldes a leitura como marcador continua
           // valendo — lá um PDF pode mesmo ser um marcador.
           const lido = await lerArtePDFdoArquivo(file);
+          prontas[indice] = lido.pecas;
+          lido.avisos.forEach((a) => recados.push(`"${file.name}": ${a}`));
+        } else if (ehArquivoDeCorte(file)) {
+          const lido = await lerPecasDeCorte(file, gabaritoDe(file, gabaritos, desenhosDeCorte));
           prontas[indice] = lido.pecas;
           lido.avisos.forEach((a) => recados.push(`"${file.name}": ${a}`));
         } else if (ehMoldeVetorial(file)) {
@@ -1417,23 +1499,30 @@ async function adicionarArquivos(files) {
       } catch (err) {
         naoEntraram.push(err.message);
       }
+      prontas[indice]?.forEach((p) => { p.pesoDoArquivo = file.size; });
+      if (chegando?.[indice]) {
+        chegando[indice].pecas = prontas[indice];
+        chegando[indice].falhou = !prontas[indice];
+      }
       lidos++;
+      if (performance.now() - mostradoEm > 160) {
+        mostrarProntas();
+        renderPecasEncaixe();
+        mostradoEm = performance.now();
+      }
       atualizarCarregamentoArquivo(lidos, files.length, file.name);
       await respirarNaTela();
     });
 
-    // Passada 2: entram na tabela na ordem em que os arquivos vieram.
-    prontas.forEach((lista, indice) => {
-      if (lista) lista.forEach((p) => pecasEncaixe.push(p));
-      else concluirCarregamentoArquivo(indice, files.length);
-    });
-    marcarLote(pecasEncaixe, totalAntes, pedido);
+    // Passada 2: a lista fechada, na ordem em que os arquivos vieram.
+    mostrarProntas();
 
     // Passada 3: o fundo sai DEPOIS, com as peças já na tela. Não se espera por
     // ela aqui — é justamente esse `await` que fazia a tabela demorar.
     if (pecasComFundo.size > 0) {
       const lote = pecasComFundo;
       const desteLote = crus;
+      fundoComecou([...lote.values()]);
       preparoDeFundo = preparoDeFundo.then(() => tirarFundoDepois(lote, desteLote));
     }
   } finally {
@@ -1446,16 +1535,16 @@ async function adicionarArquivos(files) {
     const terminouComAvisos = recados.length > 0 && !nenhumArquivoValido;
     finalizarCarregamento(nenhumArquivoValido ? "com-erro" : terminouComAvisos ? "interrompido" : "concluido", {
       etapa: nenhumArquivoValido ? "Arquivos recusados" : terminouComAvisos ? "Pronto com avisos" : "Arquivos prontos",
-      titulo: nenhumArquivoValido ? "Nenhuma peça foi adicionada" : "Peças preparadas para o encaixe",
+      titulo: nenhumArquivoValido ? "Nenhuma peça foi adicionada" : emRisco() ? "Peças prontas para o risco" : "Peças preparadas para o encaixe",
       detalhe: nenhumArquivoValido
         ? "Não foi possível ler os arquivos. Veja o aviso da tela e tente novamente."
         : `${adicionadas} peça${adicionadas === 1 ? " foi adicionada" : "s foram adicionadas"}`
-          + (terminouComAvisos ? ". Alguns arquivos precisam de atenção." : ". Agora você já pode fazer o encaixe."),
+          + (terminouComAvisos ? ". Alguns arquivos precisam de atenção." : (emRisco() ? ". Agora é só montar o risco." : ". Agora você já pode fazer o encaixe.")),
     });
 
     encaixeFilesInput.disabled = false;
     btnEncaixar.disabled = false;
-    btnLimparPecas.disabled = pecasEncaixe.length === 0;
+    atualizarBotaoPrincipal();
     if (labelArquivos) labelArquivos.classList.remove("carregando-arquivos");
   }
 }
@@ -1464,35 +1553,6 @@ escopo.ouvir(encaixeFilesInput, "change", async () => {
   const files = Array.from(encaixeFilesInput.files || []);
   if (files.length > 0) await adicionarArquivos(files);
   encaixeFilesInput.value = ""; // permite reenviar o mesmo arquivo depois
-});
-
-/*
- * LIMPAR A LISTA PERGUNTA ANTES — e não perguntava.
- *
- * Enquanto ele era um ícone de 28px escondido no alto da coluna, não
- * perguntar era defensável: ninguém esbarra ali. Agora ele está colado no
- * Optmizar, que é o botão mais apertado da tela — e um clique dois
- * centímetros ao lado jogaria fora a lista inteira e o risco, sem desfazer.
- *
- * `uiConfirm` e não `confirm` do navegador: a caixa nativa TRAVA a página, e
- * esta tela passa minutos calculando (ver o cabeçalho do diálogo).
- */
-escopo.ouvir(btnLimparPecas, "click", async () => {
-  if (!pecasEncaixe.length) return;
-
-  const quantas = pecasEncaixe.length === 1
-    ? "a peça da lista"
-    : `as ${pecasEncaixe.length} peças da lista`;
-  const comRisco = ultimoResultado ? " O risco que está na tela sai junto." : "";
-
-  if (!(await uiConfirm(`Tirar ${quantas}?${comRisco}`))) return;
-
-  pecasEncaixe = [];
-  guardarResultado(null);
-  encaixeResultado.classList.add("hidden");
-  limparErroEncaixe();
-  renderPecasEncaixe();
-  redesenharMesaVazia();
 });
 
 /*
@@ -1530,8 +1590,8 @@ function retratoDaArea() {
     pecas: pecasEncaixe,
     resultado: ultimoResultado,
     antesDoComplemento,
-    selecionadas: [...selecionadas],
     zoom: zoomDoRisco,
+    camera,
     campos: {
       largura: encaixeLarguraInput?.value,
       espaco: encaixeEspacoInput?.value,
@@ -1545,13 +1605,53 @@ function retratoDaArea() {
   };
 }
 
+/**
+ * A troca de aba que se VÊ: a mesa de antes sai empurrada pela nova, para o
+ * lado da aba escolhida. Duas áreas vazias são iguais, e sem isto o clique
+ * parecia não ter feito nada. As duas andam coladas e sem esmaecer: qualquer
+ * vão entre elas mostra o fundo escuro, e isso é uma piscada.
+ *
+ * Chame ANTES de vestir a área nova, que é quando a de antes ainda está na
+ * tela, e a função devolvida depois. As réguas ficam paradas.
+ */
+function prepararTrocaDeArea(lado) {
+  const mesa = mesaInteira;
+  if (!mesa.animate || !mesa.clientWidth || matchMedia("(prefers-reduced-motion: reduce)").matches) return () => {};
+  mesa.parentElement.querySelector(".mesa-de-antes")?.remove();
+
+  const copia = mesa.cloneNode(true);
+  copia.classList.add("mesa-de-antes");
+  copia.setAttribute("aria-hidden", "true");
+  copia.inert = true;
+  // Quem aparece na mesa é decidido pelos ids, que a cópia não pode repetir.
+  [...mesa.children].forEach((el, i) => copia.children[i].style.setProperty("display", getComputedStyle(el).display, "important"));
+  const telas = copia.querySelectorAll("canvas");
+  mesa.querySelectorAll("canvas").forEach((de, i) => { if (de.width && de.height) telas[i].getContext("2d").drawImage(de, 0, 0); });
+  copia.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
+
+  return () => {
+    mesa.after(copia);
+    const w = mesa.clientWidth;
+    const tempo = { duration: 300, easing: "cubic-bezier(.3, .7, .2, 1)" };
+    // Passam por baixo das réguas e das barras (`.mesa-regua`, em producao.css).
+    // Recortar aqui não serve: o recorte atrasa do movimento e abre uma fresta.
+    const lugar = (x) => ({ transform: `translateX(${x}px)` });
+    const entra = mesa.animate([lugar(lado * w), lugar(0)], tempo);
+    const sai = copia.animate([lugar(0), lugar(-lado * w)], { ...tempo, fill: "forwards" });
+    // Cada uma começaria quando ficasse pronta, e a diferença abria uma fresta.
+    entra.startTime = sai.startTime = document.timeline.currentTime;
+    setTimeout(() => copia.remove(), tempo.duration);
+  };
+}
+
 /** Veste a tela com o retrato. Sem retrato (aba nova), mesa limpa e os campos como estão. */
 function vestirArea(estado) {
   pecasEncaixe = estado ? estado.pecas : [];
-  selecionadas.clear();
-  if (estado) estado.selecionadas.forEach((id) => selecionadas.add(id));
+  escolhidas.clear();
+  ancoraDaEscolha = null;
   selecaoNoRisco.clear();
   zoomDoRisco = estado ? estado.zoom : 1;
+  camera = estado?.camera || cantoDaMesa();
   mostrarZoom();
 
   if (estado) {
@@ -1579,7 +1679,7 @@ function vestirArea(estado) {
       && ultimoResultado.conferencia?.estado === "conferindo") {
     conferirPelaArte(ultimoResultado, true);
   }
-  if (btnExportar) btnExportar.disabled = !ultimoResultado || !!producaoTravada();
+  travarSaidas(!ultimoResultado || !!producaoTravada());
   if (!btnEncaixar.disabled) atualizarBotaoPrincipal();
 
   renderPecasEncaixe();
@@ -1587,7 +1687,6 @@ function vestirArea(estado) {
     renderResultado();
   } else {
     encaixeResultado.classList.add("hidden");
-    if (encaixeResumoLateral) encaixeResumoLateral.classList.add("hidden");
     redesenharMesaVazia();
   }
 }
@@ -1601,11 +1700,13 @@ function trocarDeArea(id) {
   const atual = areaDaVez();
   const destino = areas.find((a) => a.id === id);
   if (!destino) return false;
+  const mostrarTroca = prepararTrocaDeArea(areas.indexOf(destino) > areas.indexOf(atual) ? 1 : -1);
   atual.estado = retratoDaArea();
   areaAtiva = destino.id;
   vestirArea(destino.estado);
   destino.estado = null; // quem guarda agora são as variáveis da tela
   renderAreas();
+  mostrarTroca();
   return true;
 }
 
@@ -1618,10 +1719,12 @@ function abrirAreaNova(nome) {
   const nova = { id: proximoIdArea++, nome: nome || `Área ${proximoIdArea - 1}`, estado: null };
   // Entra logo depois da aba da vez, e não no fim: é ao lado dela que o olho procura.
   areas.splice(areas.findIndex((a) => a.id === areaAtiva) + 1, 0, nova);
+  const mostrarTroca = prepararTrocaDeArea(1);
   areaDaVez().estado = retratoDaArea();
   areaAtiva = nova.id;
   vestirArea(null);
   renderAreas();
+  mostrarTroca();
   return true;
 }
 
@@ -1648,15 +1751,27 @@ async function fecharArea(id) {
   }
 
   const indice = areas.indexOf(area);
+  const mostrarTroca = daVez ? prepararTrocaDeArea(areas[indice + 1] ? 1 : -1) : null;
   if (daVez) {
     const vizinha = areas[indice + 1] || areas[indice - 1];
     areaAtiva = vizinha.id;
     vestirArea(vizinha.estado);
     vizinha.estado = null;
   }
+  const aba = encaixeAreas?.querySelector(`[data-area="${id}"]`);
+  const largura = aba?.offsetWidth;
   areas.splice(indice, 1);
   for (const p of pecas) p.img?.close?.();
   renderAreas();
+  mostrarTroca?.();
+  // A aba fechada encolhe, e as vizinhas correm para o lugar dela.
+  if (aba && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    aba.classList.remove("ativa");
+    aba.inert = true;
+    encaixeAreas.insertBefore(aba, encaixeAreas.children[indice]);
+    aba.animate([{ width: `${largura}px`, minWidth: "0px", opacity: 1 }, { width: "0px", minWidth: "0px", opacity: 0 }], { duration: 160, easing: "ease-out", fill: "forwards" });
+    setTimeout(() => aba.remove(), 160);
+  }
 }
 
 async function renomearArea(id) {
@@ -1674,23 +1789,45 @@ async function renomearArea(id) {
   renderAreas();
 }
 
+/** As abas já desenhadas: só a que acabou de abrir cresce. */
+let abasNaTela = new Set(areas.map((a) => a.id));
+
 function renderAreas() {
   if (!encaixeAreas) return;
+  const acesa = encaixeAreas.querySelector(".encaixe-area.ativa:not(.saindo)");
+  const de = acesa && { id: Number(acesa.dataset.area), x: acesa.offsetLeft, w: acesa.offsetWidth };
   encaixeAreas.innerHTML = areas.map((a) => {
     const ativa = a.id === areaAtiva;
     return `
-      <span class="encaixe-area${ativa ? " ativa" : ""}" data-area="${a.id}">
+      <span class="encaixe-area${ativa ? " ativa" : ""}${abasNaTela.has(a.id) ? "" : " abrindo"}" data-area="${a.id}">
         <button type="button" class="encaixe-area-nome" data-area-ir="${a.id}"
                 title="${escapeHtml(a.nome)} — dois cliques para renomear"
                 aria-pressed="${ativa ? "true" : "false"}">${escapeHtml(a.nome)}</button>
         <button type="button" class="encaixe-area-fechar" data-area-fechar="${a.id}"
-                title="Fechar esta área" aria-label="Fechar ${escapeHtml(a.nome)}">×</button>
+                title="Fechar esta área" aria-label="Fechar ${escapeHtml(a.nome)}"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" /></svg></button>
       </span>`;
   }).join("") + `
     <button type="button" class="encaixe-area-nova" data-area-nova title="Nova área de trabalho" aria-label="Nova área de trabalho">
       <svg class="size-3.5" viewBox="0 0 24 24" aria-hidden="true"><use href="icones.svg#plus" /></svg>
     </button>`;
-  encaixeAreas.querySelector(".encaixe-area.ativa")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  abasNaTela = new Set(areas.map((a) => a.id));
+  const ativa = encaixeAreas.querySelector(".encaixe-area.ativa");
+  ativa?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  if (ativa && de && de.id !== areaAtiva && areas.some((a) => a.id === de.id)) deslizarAba(de, ativa);
+}
+
+/** O fundo aceso corre da aba de antes até a nova (pedido do dono, 2026-12-28). */
+function deslizarAba(de, ativa) {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches || ativa.classList.contains("abrindo")) return;
+  const fundo = document.createElement("span");
+  fundo.className = "encaixe-area-fundo";
+  fundo.setAttribute("aria-hidden", "true");
+  encaixeAreas.append(fundo);
+  ativa.classList.add("chegando");
+  const chegou = () => { fundo.remove(); ativa.classList.remove("chegando"); };
+  const em = (x, w) => ({ transform: `translateX(${x}px)`, width: `${w}px` });
+  fundo.animate([em(de.x, de.w), em(ativa.offsetLeft, ativa.offsetWidth)], { duration: 260, easing: "cubic-bezier(.3, .8, .3, 1)", fill: "forwards" })
+    .finished.then(chegou, chegou);
 }
 
 if (encaixeAreas) {
@@ -1700,6 +1837,15 @@ if (encaixeAreas) {
     if (alvo.dataset.areaNova !== undefined) abrirAreaNova();
     else if (alvo.dataset.areaFechar) fecharArea(Number(alvo.dataset.areaFechar));
     else trocarDeArea(Number(alvo.dataset.areaIr));
+  });
+  // A aba nova nasce sem largura: só depois de crescer dá para rolar até ela.
+  escopo.ouvir(encaixeAreas, "animationend", (e) => {
+    if (e.animationName === "aba-abre") e.target.scrollIntoView({ block: "nearest", inline: "nearest" });
+  });
+  // Como no navegador, o botão do meio fecha a aba.
+  escopo.ouvir(encaixeAreas, "auxclick", (e) => {
+    const aba = e.button === 1 && e.target.closest("[data-area]");
+    if (aba) fecharArea(Number(aba.dataset.area));
   });
   escopo.ouvir(encaixeAreas, "dblclick", (e) => {
     const alvo = e.target.closest("[data-area-ir]");
@@ -1713,22 +1859,6 @@ if (encaixeAreas) {
     encaixeAreas.scrollLeft += e.deltaY;
   }, { passive: false });
   renderAreas();
-}
-
-/*
- * A MESA VAZIA É CLICÁVEL, INTEIRA: o convite "Arraste seus arquivos aqui"
- * cobre a mesa toda, e clicar em qualquer ponto dela abre o seletor. Ele só
- * aparece enquanto não há risco (ver `producao.css`), então não rouba o clique
- * de nada.
- */
-const mesaDica = document.getElementById("encaixe-mesa-dica");
-if (mesaDica) {
-  escopo.ouvir(mesaDica, "click", () => encaixeFilesInput.click());
-  escopo.ouvir(mesaDica, "keydown", (e) => {
-    if (e.key !== "Enter" && e.key !== " ") return;
-    e.preventDefault();
-    encaixeFilesInput.click();
-  });
 }
 
 // Arrastar as imagens direto para a tabela também adiciona as peças.
@@ -1756,7 +1886,7 @@ const encaixePage = document.querySelector('.page[data-page="encaixe"]');
  * `accept` do `#encaixe-files`.
  */
 function aceitaNoEncaixe(f) {
-  if (f.type.startsWith("image/") || ehMoldeVetorial(f)) return true;
+  if (f.type.startsWith("image/") || ehMoldeVetorial(f) || ehGabarito(f)) return true;
   const nome = f.name.toLowerCase();
   return encaixeFilesInput.accept.split(",").map((s) => s.trim().toLowerCase())
     .some((tipo) => tipo.startsWith(".") && nome.endsWith(tipo));
@@ -1782,6 +1912,8 @@ escopo.ouvir(encaixePage, "drop", async (e) => {
  * tabela — o caso de uma ou duas exceções, que era o único jeito antes.
  */
 const giroPadrao = () => encaixeGiroTodasSelect.value;
+/** O molde segue o fio do tecido: nunca deita sozinho 90°. */
+const giroDoMolde = (giro) => (giro === "livre" ? "180" : giro);
 
 // ==================== LISTA DE PEÇAS ====================
 
@@ -1821,8 +1953,6 @@ const giroPadrao = () => encaixeGiroTodasSelect.value;
  * sobreviver a uma troca de lista.
  */
 
-const selecionadas = new Set();
-
 // Letras, não números: "Grupo B" se lê e se fala na mesa de corte, "Grupo 2"
 // se confunde com quantidade. Depois de Z volta a AA.
 function proximoNomeDeGrupo() {
@@ -1848,87 +1978,27 @@ function corDoGrupo(nome) {
   return CORES_PECA[n % CORES_PECA.length];
 }
 
-/*
- * A MESMA QUANTIDADE EM VÁRIAS PEÇAS.
- *
- * Cliente manda 50 artes, 40 de cada, e o jeito era digitar 40 em cinquenta
- * linhas. "Qtd de cada" vale para as linhas marcadas; sem nenhuma marcada, para
- * a lista inteira — o botão diz qual das duas antes do clique. Substitui a
- * quantidade que veio do nome do arquivo: quem aplica em todas está dizendo
- * que todas valem isso. Como digitar na linha, não refaz o encaixe da tela.
+/**
+ * A QUANTIDADE PARA TODOS, no campo da janela do Optmizar. `0` = campo vazio:
+ * cada arquivo fica com a quantidade dele.
  */
-function atualizarQtdDoLote() {
-  if (!encaixeQtdLote) return;
-  const temPecas = pecasEncaixe.length > 0;
-  encaixeQtdLote.classList.toggle("hidden", !temPecas);
-  encaixeQtdLote.classList.toggle("flex", temPecas);
-  const marcadas = selecionadas.size;
-  btnEncaixeQtdTodas.textContent = marcadas === 0 ? `Aplicar em todas (${pecasEncaixe.length})`
-    : marcadas === 1 ? "Aplicar na marcada" : `Aplicar nas ${marcadas} marcadas`;
+const quantidadeParaTodos = () => Math.max(0, Math.floor(Number(encaixeQtdTodas?.value) || 0));
+
+/** Quantas cópias o encaixe vai ter, já contando a quantidade digitada na janela. */
+function copiasDoTrabalho() {
+  const paraTodos = quantidadeParaTodos();
+  return pecasEncaixe.reduce((soma, p) => soma + (paraTodos || Number(p.qtd) || 0), 0);
 }
 
-function aplicarQtdNoLote() {
-  const quantidade = Math.floor(Number(encaixeQtdTodas.value));
-  if (!(quantidade >= 1)) {
-    encaixeQtdTodas.focus();
-    return;
-  }
-  const alvos = selecionadas.size > 0 ? pecasEncaixe.filter((p) => selecionadas.has(p.id)) : pecasEncaixe;
-  alvos.forEach((p) => {
+/** Ao confirmar, a quantidade digitada vale para a lista inteira. */
+function aplicarQtdEmTodos() {
+  const quantidade = quantidadeParaTodos();
+  if (!quantidade) return;
+  pecasEncaixe.forEach((p) => {
     p.qtd = quantidade;
     p.qtdDoArquivo = false;
   });
   renderPecasEncaixe();
-  atualizarPainelDoTrabalho();
-}
-
-if (btnEncaixeQtdTodas) escopo.ouvir(btnEncaixeQtdTodas, "click", aplicarQtdNoLote);
-if (encaixeQtdTodas) {
-  escopo.ouvir(encaixeQtdTodas, "keydown", (e) => {
-    if (e.key === "Enter") aplicarQtdNoLote();
-  });
-}
-if (btnEncaixeMarcarTodas) {
-  escopo.ouvir(btnEncaixeMarcarTodas, "click", () => {
-    pecasEncaixe.forEach((p) => selecionadas.add(p.id));
-    renderPecasEncaixe();
-  });
-}
-
-/** A barra só existe quando há o que fazer com ela. */
-function atualizarBarraDeGrupo() {
-  // Peça que saiu da lista não pode continuar marcada.
-  const vivas = new Set(pecasEncaixe.map((p) => p.id));
-  [...selecionadas].forEach((id) => { if (!vivas.has(id)) selecionadas.delete(id); });
-  atualizarQtdDoLote();
-
-  const quantas = selecionadas.size;
-  encaixeBarraGrupo.classList.toggle("hidden", quantas === 0);
-  encaixeBarraGrupo.classList.toggle("flex", quantas > 0);
-  if (encaixeGiroLote) {
-    encaixeGiroLote.classList.toggle("hidden", quantas === 0);
-    encaixeGiroLote.classList.toggle("flex", quantas > 0);
-  }
-  if (quantas === 0) return;
-
-  const marcadas = pecasEncaixe.filter((p) => selecionadas.has(p.id));
-  // Acende o botão só quando TODAS as marcadas estão nele; misturadas, nenhum.
-  const giroDa = (p) => (p.giroProprio ? p.giro : "padrao");
-  const giroComum = marcadas.every((p) => giroDa(p) === giroDa(marcadas[0])) ? giroDa(marcadas[0]) : null;
-  encaixeGiroLote?.querySelectorAll("[data-giro-lote]").forEach((b) => {
-    b.setAttribute("aria-pressed", String(b.dataset.giroLote === giroComum));
-  });
-  const comGrupo = marcadas.filter((p) => p.grupo).length;
-  const grupos = [...new Set(marcadas.map((p) => p.grupo).filter(Boolean))];
-
-  encaixeGrupoConta.textContent = `${quantas} peça${quantas === 1 ? "" : "s"} marcada`
-    + `${quantas === 1 ? "" : "s"}`
-    + (grupos.length ? ` · ${grupos.length === 1 ? `grupo ${grupos[0]}` : `grupos ${grupos.join(", ")}`}` : "");
-
-  // Uma peça só não é grupo — não há de quem ficar perto.
-  btnEncaixeCriarGrupo.disabled = quantas < 2;
-  btnEncaixeCriarGrupo.textContent = grupos.length ? "Juntar num grupo" : "Criar grupo";
-  btnEncaixeTirarGrupo.classList.toggle("hidden", comGrupo === 0);
 }
 
 /**
@@ -1940,36 +2010,10 @@ function grupoMudou(recado) {
   if (!ultimoResultado) return;
   guardarResultado(null);
   encaixeResultado.classList.add("hidden");
+  redesenharMesaVazia();
   encaixeAndamento.textContent = recado;
   encaixeAndamento.classList.remove("hidden");
 }
-
-escopo.ouvir(btnEncaixeCriarGrupo, "click", () => {
-  const marcadas = pecasEncaixe.filter((p) => selecionadas.has(p.id));
-  if (marcadas.length < 2) return;
-  // Marcou peças de um grupo que já existe? Então é para juntar NELE, e não
-  // para criar mais um — do contrário, marcar o grupo inteiro mais uma peça
-  // renomearia tudo e a pessoa perderia o nome que já estava usando na mesa.
-  const jaExiste = marcadas.map((p) => p.grupo).filter(Boolean).sort()[0];
-  const nome = jaExiste || proximoNomeDeGrupo();
-  marcadas.forEach((p) => { p.grupo = nome; });
-  selecionadas.clear();
-  grupoMudou(`Grupo ${nome} criado com ${marcadas.length} peças. `
-    + `Faça o encaixe de novo para elas saírem juntas no rolo.`);
-});
-
-escopo.ouvir(btnEncaixeTirarGrupo, "click", () => {
-  const marcadas = pecasEncaixe.filter((p) => selecionadas.has(p.id) && p.grupo);
-  if (marcadas.length === 0) return;
-  marcadas.forEach((p) => { p.grupo = null; });
-  selecionadas.clear();
-  grupoMudou(`${marcadas.length} peça(s) saíram do grupo. Faça o encaixe de novo.`);
-});
-
-escopo.ouvir(btnEncaixeLimparSelecao, "click", () => {
-  selecionadas.clear();
-  renderPecasEncaixe();
-});
 
 /*
  * ===========================================================================
@@ -1977,9 +2021,8 @@ escopo.ouvir(btnEncaixeLimparSelecao, "click", () => {
  * ===========================================================================
  *
  * "Aquela peça pode girar 90° e as outras não, porque têm que seguir o
- * sentido do tecido." O giro por peça já existia, mas só dentro da gaveta de
- * cada linha. Agora marca-se as peças na lista e escolhe-se na linha "Giro":
- * Gira 90° (livre), Só 180° ou Não gira (fixa) valem para todas as marcadas.
+ * sentido do tecido." O giro é escolhido na janela da peça (dois cliques no
+ * arquivo): Gira 90° (livre), Só 180° ou Não gira (fixa).
  *
  * A escolha fica anotada em `giroProprio`, e o seletor geral do Optmizar NÃO
  * passa por cima dela: sem isso, liberar três peças e depois clicar em
@@ -1987,30 +2030,18 @@ escopo.ouvir(btnEncaixeLimparSelecao, "click", () => {
  * um selo na lista, para a exceção ficar à vista. "Padrão" tira a anotação e
  * a peça volta a seguir o Optmizar.
  *
- * Não refaz o encaixe da tela, igual a mexer na gaveta: vale no próximo.
+ * Não refaz o encaixe da tela, igual a mexer na medida: vale no próximo.
  */
-function giroNoLote(valor) {
-  const marcadas = pecasEncaixe.filter((p) => selecionadas.has(p.id));
-  if (marcadas.length === 0) return;
-  for (const p of marcadas) {
-    if (valor === "padrao") {
-      p.giroProprio = false;
-      p.giro = giroPadrao();
-    } else {
-      p.giroProprio = true;
-      p.giro = valor;
-    }
-  }
-  selecionadas.clear();
-  renderPecasEncaixe();
+function giroDasPecas(pecas, valor) {
+  pecas.forEach((peca) => {
+    peca.giroProprio = valor !== "padrao";
+    peca.giro = valor === "padrao" ? giroPadrao() : valor;
+  });
   // O sentido único só põe o "A" no lugar de peça em "fixa": quem saiu dele
   // volta ao giro dela, quem entrou ganha o sentido.
   aplicarSentido();
+  renderPecasEncaixe();
 }
-
-encaixeGiroLote?.querySelectorAll("[data-giro-lote]").forEach((b) => {
-  escopo.ouvir(b, "click", () => giroNoLote(b.dataset.giroLote));
-});
 
 /** O selo da peça com giro próprio, ou nada quando ela segue o Optmizar. */
 const SELO_DO_GIRO = {
@@ -2022,13 +2053,8 @@ function seloDoGiro(peca) {
   const selo = peca.giroProprio && SELO_DO_GIRO[peca.giro];
   if (!selo) return "";
   return `<span class="shrink-0 rounded border border-ambar px-1 font-mono text-[8px] font-semibold uppercase leading-[1.4] text-ambar"
-               title="${selo.dica}. Para voltar ao do Optmizar, marque a peça e use Giro → Padrão.">${selo.texto}</span>`;
+               title="${selo.dica}. Para voltar ao do Optmizar, dê dois cliques e escolha Padrão.">${selo.texto}</span>`;
 }
-
-const CAMPO_MINI =
-  "mt-0! text-[0.62rem] uppercase tracking-wide text-tinta-apagada " +
-  "[&>input]:mt-1 [&>input]:px-2 [&>input]:py-1 [&>input]:text-[0.8rem] " +
-  "[&>select]:mt-1 [&>select]:px-2 [&>select]:py-1 [&>select]:text-[0.8rem]";
 
 /*
  * ===========================================================================
@@ -2040,27 +2066,15 @@ const CAMPO_MINI =
  * um jeito que não é o do Photoshop — o desenho sai certo e a COR não. Metade
  * das artes desta loja está num desses dois casos (ver src/motores/corDoArquivo.js).
  *
- * O aviso mostra a MINIATURA junto: dizer "uma arte está em CMYK" no meio de 25
- * arquivos não ajuda ninguém a achar qual é. Com a imagem, quem conhece o
- * trabalho reconhece a peça de relance.
- */
-/*
- * `avisa` separa o SELO da TIRA DE AVISOS.
- *
- * Os dois nasceram juntos — todo selo ia para a tira —, e a arte convertida
- * quebrou isso: ela merece um selo (a pessoa tem o direito de saber que a arte
- * que ela vê não é byte a byte a que ela largou), e NÃO merece entrar na tira
- * de "podem sair com a cor diferente", porque a conversão é justamente o que
- * consertou a cor dela.
- *
- * A exceção é a conversão com perfil assumido: ali a cor é um palpite
- * educado — bom, medido, e ainda assim um palpite. Essa avisa.
+ * O aviso é só o selo na linha da peça. A tira com as miniaturas ("4 artes
+ * podem sair com a cor diferente") e o selo "sem perfil" saíram em 2026-12-27,
+ * a pedido do dono: foto de celular e PNG comum caem ali, e o aviso aparecia em
+ * quase todo trabalho. Ficam os que dizem algo raro: CMYK e arte convertida.
  */
 const COR_SELO = {
-  cmyk: { rotulo: "CMYK", classe: "selo-cor-cmyk", avisa: true },
-  "sem-perfil": { rotulo: "sem perfil", classe: "selo-cor-perfil", avisa: true },
-  convertida: { rotulo: "convertida", classe: "selo-cor-convertida", avisa: false },
-  "perfil-assumido": { rotulo: "perfil assumido", classe: "selo-cor-perfil", avisa: true },
+  cmyk: { rotulo: "CMYK", classe: "selo-cor-cmyk" },
+  convertida: { rotulo: "convertida", classe: "selo-cor-convertida" },
+  "perfil-assumido": { rotulo: "perfil assumido", classe: "selo-cor-perfil" },
 };
 
 /**
@@ -2092,19 +2106,8 @@ function corDaArteConvertida(preparada) {
 }
 
 /*
- * O SELO DE COR: UMA FAIXA NO ALTO DA LINHA, ACIMA DA MINIATURA.
- *
- * Ele já morou em dois lugares errados. Primeiro foi uma etiqueta entre a
- * miniatura e o nome — e numa coluna de 320px isso custava ~78px dos ~140 que
- * o nome tinha, deixando "frent…" em toda linha. Depois virou um "!" no canto
- * da miniatura: saiu do caminho do nome, mas ficou em cima da ARTE, que é
- * justamente o que a pessoa está olhando ali, e pequeno demais para se ler de
- * relance.
- *
- * Agora ele tem a própria faixa, no alto do retângulo da peça e acima de tudo.
- * Não disputa espaço com nada — a linha só cresce nas peças que têm aviso — e
- * volta a ser TEXTO ("SEM PERFIL", "CMYK"), que é o que diz o que está errado
- * sem precisar de balão.
+ * O SELO DE COR ("CMYK", "convertida"), na linha da peça, depois do nome. No
+ * HTML ele vem antes; quem o põe no lugar é o `order` de producao.css.
  */
 function seloDeCor(peca) {
   const aviso = peca.cor && COR_SELO[peca.cor.risco];
@@ -2115,215 +2118,522 @@ function seloDeCor(peca) {
 }
 
 /**
- * O painel de avisos de cor: uma tira com a miniatura de cada arte problemática.
- */
-function renderAvisosDeCor() {
-  if (!encaixeAvisoCor) return;
-  const comRisco = pecasEncaixe.filter((p) => p.cor && COR_SELO[p.cor.risco] && COR_SELO[p.cor.risco].avisa);
-  if (comRisco.length === 0) {
-    encaixeAvisoCor.classList.add("hidden");
-    encaixeAvisoCor.innerHTML = "";
-    return;
-  }
-
-  const cartoes = comRisco.map((p) => `
-    <figure class="aviso-cor-item" title="${escapeHtml(p.cor.detalhe || "")}">
-      <img src="${p.miniatura || p.src}" alt="" />
-      <figcaption>
-        <strong>${escapeHtml(p.nome)}</strong>
-        <span>${escapeHtml(p.cor.perfil || p.cor.titulo || "")}</span>
-      </figcaption>
-    </figure>`).join("");
-
-  const quantos = comRisco.length;
-  encaixeAvisoCor.innerHTML = `
-    <p class="aviso-cor-titulo">
-      ${quantos === 1 ? "1 arte pode sair com a cor diferente" : `${quantos} artes podem sair com a cor diferente`}
-    </p>
-    <div class="aviso-cor-tira">${cartoes}</div>`;
-  encaixeAvisoCor.classList.remove("hidden");
-
-  // A tira corre de lado, mas a roda do mouse anda para baixo: a rolada em
-  // cima dela vira rolada para o lado. Quando ela já chegou na ponta, a roda
-  // volta a rolar a página, para não prender o mouse ali.
-  const tira = encaixeAvisoCor.querySelector(".aviso-cor-tira");
-  tira?.addEventListener("wheel", (e) => {
-    if (e.deltaY === 0 || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
-    const fim = tira.scrollWidth - tira.clientWidth;
-    if ((e.deltaY < 0 && tira.scrollLeft <= 0) || (e.deltaY > 0 && tira.scrollLeft >= fim)) return;
-    e.preventDefault();
-    tira.scrollLeft += e.deltaY;
-  }, { passive: false });
-}
-
-/**
  * A medida no campo da gaveta: duas casas. A peça guarda a medida exata do
  * arquivo (30,3022 cm), e o campo mostraria todas as casas; o centésimo de
  * centímetro (0,1 mm) é o que se lê numa régua.
  */
 const noCampo = (cm) => Math.round(cm * 100) / 100;
 
+/*
+ * ===========================================================================
+ * AS FOLHAS NO MEIO DA TELA
+ * ===========================================================================
+ *
+ * Um quadrado por arquivo, na mesma mesa do encaixe: no tamanho real, em cima
+ * da grade e com as réguas valendo. Entra no instante em que o arquivo é
+ * escolhido, brilha enquanto ele é lido e vira a arte quando fica pronto. Os
+ * quadrados vão um embaixo do outro até fechar a largura do tecido, e aí
+ * começa outra coluna: é arrumação para ver, e não encaixe. As cópias não se
+ * repetem: a conta vai no nome ("×12").
+ *
+ * As folhas são reaproveitadas de um desenho para o outro (`folhas`), para a
+ * lista poder ser refeita a cada arquivo sem nada piscar. Com encaixe na mesa
+ * elas saem (ver producao.css).
+ */
+const encaixeFolhas = document.getElementById("encaixe-folhas");
+/*
+ * O zoom do risco. 1 é "o que cabe na altura da bancada" — o mesmo ponto de
+ * partida do painel web, onde 100% é a vista inteira e não uma escala absoluta.
+ *
+ * Num rolo de 25 m a vista inteira deixa cada peça com poucos milímetros na
+ * tela; é onde se confere o desenho como um todo. Aproximar é o que permite
+ * ver se a folga entre duas peças ficou como pedido.
+ */
+let zoomDoRisco = 1;
+const ZOOM_MIN = 0.25;
+const ZOOM_MAX = 8;
+const ZOOM_PASSO = 1.3;
+const folhas = new Map(); // "p<id da peça>" ou "a<lugar no lote>" -> a folha
+let folhasNaMesa = []; // `{ el, peca }`, na ordem da lista
+let filaDeFolhas = Promise.resolve();
+let pxDasFolhas = 1; // px de tela por cm de tecido, com o zoom
+let comprimentoDasFolhas = 0; // cm que os quadrados ocupam no rolo
+/*
+ * A CÂMERA: onde o canto do rolo está na mesa, em px. A mesa não tem rolagem do
+ * navegador, que não deixa passar do começo: ela anda para qualquer lado, com a
+ * mesma câmera na mesa vazia, nos arquivos e no encaixe pronto.
+ */
+let camera = cantoDaMesa();
+/** Sem arquivo, a mesa mostra 5 m de tecido; com arquivo, ele não tem fim (pedido do dono, 2026-12-28). */
+const MESA_VAZIA_CM = 500;
+const mesaInteira = encaixeResultado.parentElement;
+let mesaArrastada = false; // o arrasto de agora marca quadrados, e não é um clique
+
+function novaFolha() {
+  const el = document.createElement("div");
+  el.className = "folha";
+  el.setAttribute("role", "listitem");
+  el.innerHTML = '<span class="folha-arte"><canvas></canvas></span><span class="folha-nome"></span>';
+  return el;
+}
+
+/** Pinta a arte na folha, uma por vez, com os pixels do tamanho em que ela aparece. */
+function pintarFolha(el, peca, ladoNaTela) {
+  const lado = Math.min(900, Math.max(64, Math.ceil(ladoNaTela * (window.devicePixelRatio || 1))));
+  if (el._arte === peca.img && lado <= el._lado * 1.25) return;
+  el._arte = peca.img;
+  el._lado = lado;
+  filaDeFolhas = filaDeFolhas.then(async () => {
+    if (!el.isConnected || el._arte !== peca.img || el._lado !== lado) return;
+    const canvas = el.querySelector("canvas");
+    const fonte = previaDaArte(peca.img) || peca.img;
+    const w = fonte.naturalWidth || fonte.width;
+    const h = fonte.naturalHeight || fonte.height;
+    const fator = Math.min(1, lado / Math.max(w, h));
+    const medida = { resizeWidth: Math.max(1, Math.round(w * fator)), resizeHeight: Math.max(1, Math.round(h * fator)) };
+    const pequena = await createImageBitmap(fonte, { ...medida, resizeQuality: "medium" });
+    canvas.width = medida.resizeWidth;
+    canvas.height = medida.resizeHeight;
+    canvas.getContext("2d").drawImage(pequena, 0, 0);
+    pequena.close();
+  }).catch(() => {
+    // A arte foi trocada ou solta no meio do caminho: vale a miniatura da tabela.
+    if (peca.miniatura) el.querySelector(".folha-arte").style.backgroundImage = `url("${peca.miniatura}")`;
+  }).finally(() => el.classList.add("pronta"));
+}
+
+/**
+ * Põe cada quadrado no lugar dele no tecido. A medida que ainda não se sabe
+ * (arquivo sendo lido) é a média dos que já ficaram prontos.
+ */
+function arrumarFolhas(larguraTecido) {
+  const mesa = encaixeFolhas.parentElement;
+  const prontas = folhasNaMesa.filter((f) => f.peca);
+  const media = (lado, padrao) => (prontas.length
+    ? prontas.reduce((soma, f) => soma + f.peca[lado], 0) / prontas.length : padrao);
+  const palpite = { largura: media("largura", 45), altura: media("altura", 60) };
+
+  const FOLGA = 1; // cm entre um quadrado e outro
+  let x = 0;
+  let y = 0;
+  let coluna = 0;
+  const lugares = folhasNaMesa.map(({ el, peca }) => {
+    let { largura: w, altura: h } = peca || palpite;
+    // Mais alta que o tecido: só cabe deitada.
+    const deitada = h > larguraTecido && w <= larguraTecido;
+    if (deitada) [w, h] = [h, w];
+    if (y > 0 && y + h > larguraTecido + 1e-6) { x += coluna + FOLGA; y = 0; coluna = 0; }
+    const lugar = { el, peca, x, y, w, h, deitada };
+    y += h + FOLGA;
+    coluna = Math.max(coluna, w);
+    return lugar;
+  });
+  const comprimento = x + coluna;
+
+  const px = escalaDaMesa(mesa.clientHeight, larguraTecido) * zoomDoRisco;
+  pxDasFolhas = px;
+  comprimentoDasFolhas = comprimento;
+  lugares.forEach((l) => {
+    Object.assign(l.el.style, {
+      left: `${l.x * px}px`, top: `${l.y * px}px`, width: `${l.w * px}px`, height: `${l.h * px}px`,
+    });
+    if (!l.peca) return;
+    // A arte é desenhada em pé e girada pelo CSS: o giro dado à peça e o de caber.
+    const giro = (rotacaoBaseDe(l.peca) + (l.deitada ? 90 : 0)) % 360;
+    const deLado = giro % 180 !== 0;
+    Object.assign(l.el.querySelector("canvas").style, {
+      width: `${(deLado ? l.h : l.w) * px}px`,
+      height: `${(deLado ? l.w : l.h) * px}px`,
+      transform: `translate(-50%, -50%) rotate(${giro}deg)`,
+    });
+    pintarFolha(l.el, l.peca, Math.max(l.w, l.h) * px);
+  });
+}
+
+function desenharFolhas() {
+  encaixePage.classList.toggle("com-arquivos", pecasEncaixe.length > 0 || !!chegando);
+  if (!encaixeFolhas) return;
+
+  const lista = [];
+  const doLote = new Set();
+  (chegando || []).forEach((a, i) => a.pecas?.forEach((peca, k) => {
+    doLote.add(peca.id);
+    // A folha que brilhava é a mesma que passa a mostrar a arte.
+    const brilhando = folhas.get(`a${i}`);
+    if (k === 0 && brilhando) {
+      folhas.delete(`a${i}`);
+      folhas.set(`p${peca.id}`, brilhando);
+    }
+  }));
+  pecasEncaixe.forEach((peca) => { if (!doLote.has(peca.id)) lista.push({ chave: `p${peca.id}`, peca }); });
+  (chegando || []).forEach((a, i) => {
+    if (a.pecas) a.pecas.forEach((peca) => lista.push({ chave: `p${peca.id}`, peca }));
+    else if (!a.falhou) lista.push({ chave: `a${i}`, nome: a.nome });
+  });
+
+  const vivas = new Set(lista.map((l) => l.chave));
+  folhas.forEach((el, chave) => { if (!vivas.has(chave)) { el.remove(); folhas.delete(chave); } });
+  lista.forEach(({ chave, peca, nome }, i) => {
+    let el = folhas.get(chave);
+    if (!el) folhas.set(chave, el = novaFolha());
+    if (encaixeFolhas.children[i] !== el) encaixeFolhas.insertBefore(el, encaixeFolhas.children[i] || null);
+    const rotulo = el.querySelector(".folha-nome");
+    const copias = Number(peca?.qtd) || 1;
+    const texto = peca ? `${peca.nome}${copias > 1 ? ` ×${copias}` : ""}` : nome;
+    if (rotulo.textContent !== texto) { rotulo.textContent = texto; el.title = texto; }
+    el.classList.toggle("tirando-fundo", !!peca?.tirandoFundo);
+    // A mesma cor da linha na tabela.
+    if (peca) el.style.setProperty("--cor", CORES_PECA[pecasEncaixe.indexOf(peca) % CORES_PECA.length] || "");
+  });
+  folhasNaMesa = lista.map(({ chave, peca }) => ({ el: folhas.get(chave), peca }));
+  redesenharMesaVazia();
+}
+
+/** O peso do arquivo, como o Windows mostra. Peça de molde ou projeto salvo não tem arquivo. */
+function pesoDaPeca(peca) {
+  const bytes = peca.pesoDoArquivo || peca.arquivoDeOrigem?.size || peca.arquivoOriginal?.size;
+  if (!bytes) return "—";
+  return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${formatarNumero(bytes / 1024 / 1024, 1)} MB`;
+}
+
+const CABECALHO_DA_TABELA = `<span class="tabela-cabecalho" aria-hidden="true">
+  <span>Arquivo</span><span class="ao-fim">Tamanho</span><span class="ao-fim coluna-peso">Peso</span><span class="no-meio">Cópias</span></span>`;
+
+/** Peça -> quando ela apareceu na lista, para a animação de chegada. */
+const entradaNaLista = new WeakMap();
+
 function renderPecasEncaixe() {
+  desenharFolhas();
   if (ofertaDoGuardado && !ofertaAindaServe(ofertaDoGuardado)) esconderOfertaDoGuardado();
   encaixePecasBody.innerHTML = "";
+  if (!btnEncaixar.disabled) atualizarBotaoPrincipal();
+  acompanharRisco();
 
   if (pecasEncaixe.length === 0) {
-    // A lista vazia INTEIRA é um botão: arrastar continua valendo, e quem
-    // prefere clicar não precisa caçar o Adicionar.
-    encaixePecasBody.innerHTML =
-      `<button type="button" data-escolher-arquivos class="flex h-full min-h-[160px] w-full cursor-pointer flex-col items-center justify-center gap-3 px-4 py-8 transition-colors hover:bg-[var(--surface-hover)]">
-         <span class="mesa-vazia-selo grid size-11 place-items-center rounded-xl border border-linha">
-           <svg class="size-5" viewBox="0 0 24 24" aria-hidden="true"><use href="icones.svg#file-text" /></svg>
-         </span>
-         <span class="m-0 text-center text-[11px] text-tinta-apagada">Arraste os moldes ou as artes para cá,<br><span class="font-semibold text-ambar">ou clique para escolher</span>.</span>
-       </button>`;
-    encaixePecasBody.querySelector("[data-escolher-arquivos]")
-      ?.addEventListener("click", () => encaixeFilesInput.click());
+    // A lista vazia é a própria tabela, sem arquivo: o cabeçalho e as linhas
+    // vazias até o fim da tela. Não se clica nela: quem traz arquivo é o botão
+    // Trabalho, a mesa ou arrastar.
+    encaixePecasBody.innerHTML = `
+      <div class="tabela-molde">${CABECALHO_DA_TABELA}<span class="tabela-sobra"></span></div>`;
     atualizarPainelDoTrabalho();
-    atualizarBarraDeGrupo();
-    renderAvisosDeCor();
+    desenharJanelaDaPeca();
     return;
   }
 
   const variosPedidos = temVariosPedidos(pecasEncaixe);
 
+  encaixePecasBody.innerHTML = CABECALHO_DA_TABELA;
+
+  const agora = performance.now();
+  let vez = 0;
   pecasEncaixe.forEach((peca, i) => {
     const cor = CORES_PECA[i % CORES_PECA.length];
     const linha = document.createElement("div");
-    linha.className = "group border-b border-linha";
+    linha.className = "group tabela-item";
+    // A linha nova cai no lugar (ver `.chegou`). A lista é refeita várias vezes
+    // enquanto o lote é lido: o atraso negativo continua a queda de onde estava.
+    if (!entradaNaLista.has(peca)) entradaNaLista.set(peca, agora + Math.min(vez++, 12) * 45);
+    const falta = entradaNaLista.get(peca) - agora;
+    if (falta > -1000) {
+      linha.classList.add("chegou");
+      linha.style.setProperty("--vez", falta / 45);
+    }
     linha.innerHTML = `
-      <!--
-        DUAS CAIXAS LADO A LADO: o item e o botão de tirar.
-
-        O × morava DENTRO da caixa que marca a peça — uma caixa com
-        \`role="button"\` que ocupa a linha inteira. Botão dentro de botão é
-        confusão para todo mundo: para o leitor de tela, que anuncia um alvo
-        dentro do outro; para quem usa teclado, que passa por dois; e para o
-        clique, que precisa de um \`closest\` na ordem certa para não marcar a
-        peça em vez de tirá-la — foi assim que este × já ficou anos sem
-        funcionar.
-
-        Agora são irmãos. O clique de tirar não passa mais por dentro do
-        clique de marcar, e a ordem do despachante deixa de ser o que segura
-        a coisa de pé.
-      -->
-      <div class="flex items-end">
-      <div class="peca-linha min-w-0 flex-1 px-3 py-2${selecionadas.has(peca.id) ? " marcada" : ""}" data-sel-peca="${peca.id}"
-           role="button" tabindex="0" aria-pressed="${selecionadas.has(peca.id) ? "true" : "false"}"
-           aria-label="${escapeHtml(peca.nome)} — marcar para agrupar">
-        ${seloDeCor(peca)}
-
-        <div class="flex items-start gap-2">
-        <span class="peca-thumb size-8! shrink-0" style="border-color: ${cor};"><img src="${peca.miniatura || peca.src}" alt=""${rotacaoBaseDe(peca) ? ` style="transform: rotate(${rotacaoBaseDe(peca)}deg);"` : ""} /></span>
-
-        <span class="min-w-0 flex-1">
-          <span class="flex items-start gap-1">
-            <span data-nome-peca="${peca.id}" class="nome-da-peca text-[11px] font-medium text-tinta">${escapeHtml(peca.nome)}</span>
-            ${seloDoGiro(peca)}
-            ${peca.grupo ? `<span class="shrink-0 rounded px-1 font-mono text-[8px] font-semibold uppercase leading-[1.4]"
-                   style="background: ${corDoGrupo(peca.grupo)}22; color: ${corDoGrupo(peca.grupo)}; border: 1px solid ${corDoGrupo(peca.grupo)}66;"
-                   title="Grupo ${escapeHtml(peca.grupo)}: estas peças saem perto umas das outras no rolo">${escapeHtml(peca.grupo)}</span>` : ""}
-            ${variosPedidos ? `<span data-pedido="${escapeHtml(pedidoDe(peca))}"
-                   class="shrink-0 cursor-pointer rounded px-1 font-mono text-[8px] font-semibold uppercase leading-[1.4] text-white"
-                   style="background: ${corDoPedido(pedidoDe(peca))};"
-                   title="Pedido ${escapeHtml(pedidoDe(peca))} — clique para renomear">${escapeHtml(pedidoDe(peca))}</span>` : ""}
-          </span>
-          <span class="block truncate font-mono text-[9px] text-tinta-apagada">${formatarNumero(peca.largura, 1)} × ${formatarNumero(peca.altura, 1)} cm${peca.qtdDoArquivo ? " · qtd do nome" : ""}</span>
+      <div class="peca-linha tabela-linha${peca.tirandoFundo ? " tirando-fundo" : ""}" data-peca="${peca.id}" role="button" tabindex="0"
+           title="${escapeHtml(peca.nome)} · dois cliques para abrir"
+           aria-label="${escapeHtml(peca.nome)}: abrir giro, medida e contorno">
+        <span class="tabela-arquivo">
+          <span class="peca-thumb size-6! shrink-0" style="border-color: ${cor};"><img src="${peca.miniatura || peca.src}" alt=""${rotacaoBaseDe(peca) ? ` style="transform: rotate(${rotacaoBaseDe(peca)}deg);"` : ""} /></span>
+          ${seloDeCor(peca)}
+          <span data-nome-peca="${peca.id}" class="nome-da-peca text-[12px] text-tinta">${escapeHtml(peca.nome)}</span>
+          ${seloDoGiro(peca)}
+          ${peca.grupo ? `<span class="shrink-0 rounded px-1 font-mono text-[8px] font-semibold uppercase leading-[1.4]"
+                 style="background: ${corDoGrupo(peca.grupo)}22; color: ${corDoGrupo(peca.grupo)}; border: 1px solid ${corDoGrupo(peca.grupo)}66;"
+                 title="Grupo ${escapeHtml(peca.grupo)}: estas peças saem perto umas das outras no rolo">${escapeHtml(peca.grupo)}</span>` : ""}
+          ${variosPedidos ? `<span data-pedido="${escapeHtml(pedidoDe(peca))}"
+                 class="shrink-0 cursor-pointer rounded px-1 font-mono text-[8px] font-semibold uppercase leading-[1.4] text-white"
+                 style="background: ${corDoPedido(pedidoDe(peca))};"
+                 title="Pedido ${escapeHtml(pedidoDe(peca))} — clique para renomear">${escapeHtml(pedidoDe(peca))}</span>` : ""}
         </span>
 
-        <button type="button" data-abrir-peca="${peca.id}" aria-label="Medida, giro e contorno de ${escapeHtml(peca.nome)}"
-                title="Medida, giro e contorno desta peça"
-                class="grid size-6 shrink-0 place-items-center rounded text-tinta-apagada transition-colors hover:bg-painel hover:text-ambar">
-          <svg class="size-3.5" viewBox="0 0 24 24" aria-hidden="true"><use href="icones.svg#chevron-down" /></svg>
-        </button>
+        <span class="tabela-medida ao-fim" data-medida="${peca.id}">${formatarNumero(peca.largura, 1)} × ${formatarNumero(peca.altura, 1)} cm</span>
+        <span class="tabela-medida ao-fim coluna-peso">${pesoDaPeca(peca)}</span>
 
         <input type="number" min="1" step="1" value="${peca.qtd}" data-campo="qtd" data-id="${peca.id}"
-               aria-label="Cópias de ${escapeHtml(peca.nome)}"
-               class="size-8! min-h-8! shrink-0 self-end rounded-md! p-0! text-center! text-[0.8rem]!" />
-        </div>
-      </div>
-
-      <!--
-        O BOTÃO DE TIRAR, FORA DA CAIXA DO ITEM.
-
-        Um quadrado de 32px, do mesmo tamanho do campo de cópias ao lado,
-        para os dois lerem como um par. Os dois se alinham pelo pé: o campo
-        no fim da linha do item, o × no fim da linha toda, com o mesmo
-        \`py-2\` de folga embaixo — assim ficam na mesma altura mesmo quando o
-        selo de cor empurra o item para baixo.
-
-        O vermelho só aparece no passar do mouse. Um × vermelho fixo ao lado
-        de cada peça faria a lista parecer um monte de erro.
-      -->
-      <button type="button" data-del-peca="${peca.id}" aria-label="Tirar ${escapeHtml(peca.nome)}"
-              title="Tirar esta peça do encaixe"
-              class="mr-2 mb-2 grid size-8 shrink-0 place-items-center rounded-md border border-linha text-[13px] leading-none text-tinta-apagada transition-colors hover:border-[var(--danger)]/40 hover:bg-[var(--danger)]/10 hover:text-[var(--danger)]">×</button>
-      </div>
-
-      <div data-detalhes="${peca.id}" class="hidden border-t border-linha bg-painel-suave px-3 py-2.5">
-        <!-- O nome inteiro, sem corte: na linha ele é cortado para caber, e é
-             aqui (e no duplo clique) que ele aparece por extenso. -->
-        <p class="mt-0 mb-2 text-[10.5px] leading-snug font-medium break-all text-tinta">${escapeHtml(peca.nome)}</p>
-        <div class="grid grid-cols-2 gap-1.5">
-          <label class="${CAMPO_MINI}">Largura (cm)
-            <input type="number" min="0.1" step="0.1" value="${noCampo(peca.largura)}" data-campo="largura" data-id="${peca.id}" />
-          </label>
-          <label class="${CAMPO_MINI}">Altura (cm)
-            <input type="number" min="0.1" step="0.1" value="${noCampo(peca.altura)}" data-campo="altura" data-id="${peca.id}" />
-          </label>
-        </div>
-        <div class="mt-1.5 grid grid-cols-2 gap-1.5">
-          <label class="${CAMPO_MINI}">Girar
-            <select data-campo="girar" data-id="${peca.id}">
-              <option value="180"${peca.giro === "180" ? " selected" : ""}>Equilibrada</option>
-              <option value="livre"${peca.giro === "livre" ? " selected" : ""}>Máxima</option>
-              <option value="fixa"${peca.giro === "fixa" ? " selected" : ""}>Sentido único</option>
-            </select>
-          </label>
-          <label class="${CAMPO_MINI}">Contorno
-            <select data-campo="contorno" data-id="${peca.id}">
-              <option value="auto"${peca.contorno === "auto" ? " selected" : ""}>Automático</option>
-              <option value="caixa"${peca.contorno === "caixa" ? " selected" : ""}>Retângulo</option>
-              <option value="tirar-fundo"${peca.contorno === "tirar-fundo" ? " selected" : ""}>Tirar o fundo</option>
-            </select>
-          </label>
-        </div>
-        ${variosPedidos ? `
-        <div class="mt-1.5 grid grid-cols-2 gap-1.5">
-          <label class="${CAMPO_MINI}">Sigla no tecido
-            <input type="text" maxlength="6" value="${escapeHtml(normalizarSigla(peca.sigla) || siglaDaPeca(peca.nome))}"
-                   data-campo="sigla" data-id="${peca.id}" />
-          </label>
-        </div>` : ""}
-        <!-- Gira a PEÇA, antes do encaixe: é para arte que chegou deitada ou de
-             cabeça para baixo. O "Girar" de cima é outra coisa — são os giros
-             que o encaixe pode usar a partir daqui. -->
-        <button type="button" data-girar-peca="${peca.id}"
-                aria-label="Girar a arte de ${escapeHtml(peca.nome)} 90° no sentido do relógio"
-                class="mt-1.5 flex w-full items-center justify-center gap-1.5 rounded border border-linha px-2 py-1 text-[0.72rem] text-tinta transition-colors hover:border-ambar hover:text-ambar">
-          <svg class="size-3.5" viewBox="0 0 24 24" aria-hidden="true"><use href="icones.svg#rotate-cw" /></svg>
-          Girar a arte 90°${rotacaoBaseDe(peca) ? ` <span class="font-mono text-tinta-apagada">· girada ${rotacaoBaseDe(peca)}°</span>` : ""}
-        </button>
-        ${ehDeCmyk(peca) ? `
-        <!-- A cor direta, do jeito do Corel. Só aparece em arte que veio de
-             CMYK: é o K dela que a conta usa, e em arte já RGB não há o que
-             converter. Ver "A CONVERSÃO DIRETA", em servidor/arte-entrada.js. -->
-        <button type="button" data-cor-direta="${peca.id}" aria-pressed="${peca.corDireta ? "true" : "false"}"
-                aria-label="Cor direta na arte de ${escapeHtml(peca.nome)}, como o CorelDRAW converte"
-                title="O preto do CMYK volta preto de verdade. Em troca, tom escuro de foto escurece mais."
-                class="mt-1.5 flex w-full items-center justify-center gap-1.5 rounded border px-2 py-1 text-[0.72rem] transition-colors ${peca.corDireta ? "border-ambar text-ambar" : "border-linha text-tinta hover:border-ambar hover:text-ambar"}">
-          <svg class="size-3.5" viewBox="0 0 24 24" aria-hidden="true"><use href="icones.svg#droplet" /></svg>
-          Cor direta${peca.corDireta ? ` <span class="font-mono text-tinta-apagada">· ligada</span>` : ""}
-        </button>` : ""}
-        <span class="mt-1.5 block font-mono text-[9px] text-tinta-apagada">${peca.origem || `${peca.pxW} × ${peca.pxH} px`}${peca.ocupacao != null ? ` · ${Math.round(peca.ocupacao * 100)}% da caixa` : ""}</span>
-      </div>
-    `;
+               aria-label="Cópias de ${escapeHtml(peca.nome)}"${peca.qtdDoArquivo ? ' title="Quantidade lida do nome do arquivo"' : ""}
+               class="h-6.5! min-h-6.5! w-12! rounded-md! p-0! text-center! text-[0.78rem]!" />
+      </div>`;
     encaixePecasBody.appendChild(linha);
   });
 
+  // As linhas vazias continuam a tabela até o fim da tela, no mesmo zebrado.
+  const sobra = document.createElement("div");
+  sobra.className = `tabela-sobra${pecasEncaixe.length % 2 ? " comeca-clara" : ""}`;
+  encaixePecasBody.appendChild(sobra);
+
   atualizarPainelDoTrabalho();
-  atualizarBarraDeGrupo();
-  renderAvisosDeCor();
+  pintarSelecao();
+  desenharJanelaDaPeca();
+}
+
+/*
+ * ===========================================================================
+ * A JANELA DA PEÇA
+ * ===========================================================================
+ *
+ * Dois cliques no arquivo, na lista ou na mesa (pedido do dono, 2026-12-27). A
+ * linha ficou só com o que se lê e a quantidade: marcar, a setinha e o ×
+ * saíram, e o que eles faziam mora aqui. Com vários arquivos escolhidos (Ctrl
+ * ou Shift, ver "ESCOLHER ARQUIVOS"), a janela vale para todos.
+ */
+let pecasAbertas = []; // os ids das peças na janela
+let saidaDaJanelaDaPeca = null;
+
+const GIROS_DA_PECA = [
+  { valor: "livre", icone: "icones.svg#rotate-cw", nome: "Gira 90°", dica: "deita e levanta" },
+  { valor: "180", icone: "icones.svg#flip-vertical", nome: "Só 180°", dica: "ponta-cabeça" },
+  { valor: "fixa", icone: "icones.svg#lock", nome: "Não gira", dica: "segue o tecido" },
+  { valor: "padrao", icone: "icones.svg#settings", nome: "Padrão", dica: "o do Optmizar" },
+];
+
+/** Abre a janela da peça; se ela é uma das escolhidas, a janela vale para todas. */
+function abrirPeca(id) {
+  if (!pecasEncaixe.some((p) => p.id === id)) return;
+  clearTimeout(saidaDaJanelaDaPeca);
+  pecasAbertas = escolhidas.has(id) ? pecasEncaixe.filter((p) => escolhidas.has(p.id)).map((p) => p.id) : [id];
+  desenharJanelaDaPeca();
+  modalPeca.classList.remove("hidden", "saindo");
+  document.body.classList.add("modal-aberto");
+  modalPecaCorpo.querySelector('[data-giro-peca][aria-pressed="true"], [data-giro-peca]')?.focus();
+}
+
+function fecharPeca() {
+  if (!pecasAbertas.length) return;
+  const [id] = pecasAbertas;
+  pecasAbertas = [];
+  modalPeca.classList.add("saindo");
+  document.body.classList.remove("modal-aberto");
+  clearTimeout(saidaDaJanelaDaPeca);
+  saidaDaJanelaDaPeca = setTimeout(() => {
+    modalPeca.classList.add("hidden");
+    modalPeca.classList.remove("saindo");
+  }, 130);
+  focarPeca(id);
+}
+
+const focarPeca = (id) => encaixePecasBody.querySelector(`[data-peca="${id}"]`)?.focus({ preventScroll: true });
+
+/** As peças em que o campo mexe: na janela, todas as abertas; na linha, a dela. */
+function pecasDoCampo(alvo) {
+  const ids = modalPecaCorpo.contains(alvo) ? pecasAbertas : [Number(alvo.dataset.id)];
+  return pecasEncaixe.filter((p) => ids.includes(p.id));
+}
+
+const medidaEscrita = (peca) => `${formatarNumero(peca.largura, 1)} × ${formatarNumero(peca.altura, 1)} cm`;
+
+function desenharJanelaDaPeca() {
+  if (!pecasAbertas.length) return;
+  const abertas = pecasEncaixe.filter((p) => pecasAbertas.includes(p.id));
+  const [peca] = abertas;
+  if (!peca) { fecharPeca(); return; }
+  const varias = abertas.length > 1;
+  /** O valor que todas têm, ou `null` quando elas não combinam. */
+  const comum = (ler) => (abertas.every((p) => ler(p) === ler(peca)) ? ler(peca) : null);
+
+  document.getElementById("modal-peca-titulo").textContent = varias ? `${abertas.length} arquivos` : peca.nome;
+  document.getElementById("modal-peca-medida").textContent = varias ? "O que mudar vale para todos" : medidaEscrita(peca);
+  const arte = document.getElementById("modal-peca-arte");
+  arte.src = peca.miniatura || peca.src;
+  arte.style.transform = rotacaoBaseDe(peca) ? `rotate(${rotacaoBaseDe(peca)}deg)` : "";
+
+  // Redesenhar troca os botões: o foco volta para o mesmo.
+  const focado = modalPecaCorpo.contains(document.activeElement) ? document.activeElement.dataset.foco : null;
+  const giroAtual = comum((p) => (p.giroProprio ? p.giro : "padrao"));
+  const qtdAtual = comum((p) => p.qtd);
+  const contornoAtual = comum((p) => p.contorno);
+  const grupoAtual = comum((p) => p.grupo || "");
+  const grupos = [...new Set(pecasEncaixe.map((p) => p.grupo).filter(Boolean))].sort();
+  const opcao = (valor, texto, atual) => `<option value="${escapeHtml(valor)}"${valor === atual ? " selected" : ""}>${escapeHtml(texto)}</option>`;
+
+  const misturado = (atual) => (atual === null ? '<option value="" disabled selected>Vários</option>' : "");
+
+  modalPecaCorpo.innerHTML = `
+    <div class="campo-bloco">
+      <span class="campo-rotulo">Giro no encaixe</span>
+      <div class="giro-escolha" role="group" aria-label="Giro no encaixe">
+        ${GIROS_DA_PECA.map((g) => `
+        <button type="button" class="giro-op" data-giro-peca="${g.valor}" data-foco="giro-${g.valor}" data-id="${peca.id}" aria-pressed="${g.valor === giroAtual}">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><use href="${g.icone}" /></svg>
+          <b>${g.nome}</b><small>${g.dica}</small>
+        </button>`).join("")}
+      </div>
+    </div>
+
+    ${abertas.every((p) => p.molde) ? `
+    <div class="${varias ? "" : "campo-dupla"}">
+      ${varias ? "" : `<label class="campo-medida"><span class="campo-rotulo">Nome da peça</span>
+        <span class="campo-caixa"><input type="text" maxlength="40" value="${escapeHtml(peca.molde.nome)}" data-campo="molde-nome" data-foco="molde-nome" data-id="${peca.id}" /></span>
+      </label>`}
+      <label class="campo-medida"><span class="campo-rotulo">Tamanho</span>
+        <span class="campo-caixa"><input type="text" maxlength="8" placeholder="P, M, G…" value="${escapeHtml((comum((p) => p.molde.tamanho) || "").replace("único", ""))}" data-campo="molde-tamanho" data-foco="molde-tamanho" data-id="${peca.id}" /></span>
+      </label>
+    </div>` : ""}
+
+    <label class="campo-medida"><span class="campo-rotulo">${varias ? "Cópias de cada" : "Cópias"}</span>
+      <span class="campo-caixa"><input type="number" min="1" step="1" value="${qtdAtual ?? ""}"${qtdAtual === null ? ' placeholder="várias"' : ""} data-campo="qtd" data-foco="qtd" data-id="${peca.id}" /></span>
+    </label>
+
+    ${varias ? "" : `
+    <div class="campo-dupla">
+      <label class="campo-medida"><span class="campo-rotulo">Largura</span>
+        <span class="campo-caixa"><input type="number" min="0.1" step="0.1" value="${noCampo(peca.largura)}" data-campo="largura" data-foco="largura" data-id="${peca.id}" /><span class="campo-unidade">cm</span></span>
+      </label>
+      <label class="campo-medida"><span class="campo-rotulo">Altura</span>
+        <span class="campo-caixa"><input type="number" min="0.1" step="0.1" value="${noCampo(peca.altura)}" data-campo="altura" data-foco="altura" data-id="${peca.id}" /><span class="campo-unidade">cm</span></span>
+      </label>
+    </div>`}
+
+    <div class="campo-dupla">
+      <label class="campo-medida"><span class="campo-rotulo">Contorno</span>
+        <select data-campo="contorno" data-foco="contorno" data-id="${peca.id}">
+          ${misturado(contornoAtual)}${opcao("auto", "Automático", contornoAtual)}${opcao("caixa", "Retângulo", contornoAtual)}${opcao("tirar-fundo", "Tirar o fundo", contornoAtual)}
+        </select>
+      </label>
+      <label class="campo-medida" title="Peças do mesmo grupo saem perto umas das outras no rolo"><span class="campo-rotulo">Grupo</span>
+        <select data-campo="grupo" data-foco="grupo" data-id="${peca.id}">
+          ${misturado(grupoAtual)}${opcao("", "Nenhum", grupoAtual)}${grupos.map((g) => opcao(g, `Grupo ${g}`, grupoAtual)).join("")}${opcao("+", "Novo grupo", "")}
+        </select>
+      </label>
+    </div>
+
+    ${!varias && temVariosPedidos(pecasEncaixe) ? `
+    <label class="campo-medida"><span class="campo-rotulo">Sigla no tecido</span>
+      <span class="campo-caixa"><input type="text" maxlength="6" value="${escapeHtml(normalizarSigla(peca.sigla) || siglaDaPeca(peca.nome))}" data-campo="sigla" data-foco="sigla" data-id="${peca.id}" /></span>
+    </label>` : ""}
+
+    <!-- Girar a arte é para a que chegou deitada ou de ponta-cabeça. O giro de
+         cima é outra coisa: o que o encaixe pode fazer a partir daqui. -->
+    <div class="peca-janela-acoes">
+      <button type="button" class="btn secondary" data-girar-peca="${peca.id}" data-foco="arte">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><use href="icones.svg#rotate-cw" /></svg>
+        ${varias ? "Virar as artes" : "Virar a arte"} 90°${!varias && rotacaoBaseDe(peca) ? ` · ${rotacaoBaseDe(peca)}°` : ""}
+      </button>
+      ${!varias && ehDeCmyk(peca) ? `
+      <!-- A cor direta, do jeito do Corel. Só em arte que veio de CMYK: é o K
+           dela que a conta usa. Ver "A CONVERSÃO DIRETA", em servidor/arte-entrada.js. -->
+      <button type="button" class="btn secondary" data-cor-direta="${peca.id}" data-foco="cor" aria-pressed="${peca.corDireta ? "true" : "false"}"
+              title="O preto do CMYK volta preto de verdade. Em troca, tom escuro de foto escurece mais.">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><use href="icones.svg#droplet" /></svg>
+        Cor direta${peca.corDireta ? " · ligada" : ""}
+      </button>` : ""}
+      <button type="button" class="btn secondary peca-janela-tirar" data-del-peca="${peca.id}" data-foco="tirar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><use href="icones.svg#trash-2" /></svg>
+        ${varias ? `Tirar os ${abertas.length}` : "Tirar do encaixe"}
+      </button>
+    </div>
+    ${ultimoResultado ? `<p class="peca-janela-nota">O que mudar aqui vale no próximo encaixe.</p>` : ""}`;
+
+  if (focado) modalPecaCorpo.querySelector(`[data-foco="${focado}"]`)?.focus({ preventScroll: true });
+}
+
+escopo.ouvir(document.getElementById("btn-fechar-peca"), "click", fecharPeca);
+fecharNoVeu(modalPeca, fecharPeca);
+escopo.ouvir(window, "keydown", (e) => { if (e.key === "Escape" && !document.querySelector(".alerta-caixa")) fecharPeca(); });
+
+/*
+ * ESCOLHER ARQUIVOS, como no Windows e no TheoryRip: um clique escolhe um, Ctrl
+ * soma ou tira, Shift pega do último clicado até ali. Vale na lista e nos
+ * quadrados da mesa. Dois cliques num escolhido abrem a janela de todos.
+ */
+const escolhidas = new Set();
+let ancoraDaEscolha = null; // de onde o Shift conta
+let recolhimento = null;
+
+function pintarSelecao() {
+  const vivas = new Set(pecasEncaixe.map((p) => p.id));
+  escolhidas.forEach((id) => { if (!vivas.has(id)) escolhidas.delete(id); });
+  encaixePecasBody.querySelectorAll("[data-peca]").forEach((linha) => {
+    const sim = escolhidas.has(Number(linha.dataset.peca));
+    linha.classList.toggle("escolhida", sim);
+    linha.setAttribute("aria-pressed", String(sim));
+  });
+  folhasNaMesa.forEach((f) => f.el.classList.toggle("escolhida", !!f.peca && escolhidas.has(f.peca.id)));
+}
+
+function escolherPeca(id, { ctrl = false, shift = false } = {}) {
+  clearTimeout(recolhimento);
+  const ids = pecasEncaixe.map((p) => p.id);
+  const ate = ids.indexOf(id);
+  if (ate < 0) return;
+  if (shift) {
+    const de = Math.max(0, ids.indexOf(ancoraDaEscolha));
+    if (!ctrl) escolhidas.clear();
+    ids.slice(Math.min(de, ate), Math.max(de, ate) + 1).forEach((i) => escolhidas.add(i));
+  } else if (ctrl) {
+    if (!escolhidas.delete(id)) escolhidas.add(id);
+    ancoraDaEscolha = id;
+  } else {
+    const soEste = () => { escolhidas.clear(); escolhidas.add(id); ancoraDaEscolha = id; pintarSelecao(); };
+    // Clique num de vários escolhidos: espera para ver se vêm dois, que abrem todos.
+    if (escolhidas.size > 1 && escolhidas.has(id)) { recolhimento = setTimeout(soEste, 350); return; }
+    soEste();
+  }
+  pintarSelecao();
+}
+
+/** Tira as escolhidas, perguntando quando é mais de uma: não há desfazer. */
+async function tirarPecas(ids) {
+  if (ids.length > 1 && !(await uiConfirm(`Tirar ${ids.length} arquivos do encaixe?`, { confirmText: "Tirar" }))) return;
+  tirarPecasDaLista(ids);
+}
+
+/** Liga os cliques num lugar que mostra peças; `idEm` diz qual está embaixo do mouse. */
+function escolherEm(lugar, idEm) {
+  if (!lugar) return;
+  escopo.ouvir(lugar, "click", (e) => {
+    if (mesaArrastada || e.target.closest("input, [data-pedido], .tabela-cabecalho")) return;
+    const id = idEm(e.target);
+    if (id != null) escolherPeca(id, { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey });
+    else if (escolhidas.size) { escolhidas.clear(); pintarSelecao(); }
+  });
+  escopo.ouvir(lugar, "dblclick", (e) => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey || e.target.closest("input, [data-pedido]")) return;
+    clearTimeout(recolhimento);
+    const id = idEm(e.target);
+    if (id != null) abrirPeca(id);
+  });
+}
+escolherEm(encaixePecasBody, (alvo) => {
+  const linha = alvo.closest("[data-peca]");
+  return linha ? Number(linha.dataset.peca) : null;
+});
+escolherEm(encaixeFolhas, (alvo) => folhasNaMesa.find((f) => f.peca && f.el.contains(alvo))?.peca.id ?? null);
+
+/* Pelo teclado: setas andam (Shift estica), Ctrl+A pega todos, Enter abre, Delete tira, Esc solta. */
+escopo.ouvir(encaixePecasBody, "keydown", (e) => {
+  if (!e.target.dataset.peca) return;
+  const id = Number(e.target.dataset.peca);
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
+    pecasEncaixe.forEach((p) => escolhidas.add(p.id));
+    pintarSelecao();
+  } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    const vizinha = pecasEncaixe[pecasEncaixe.findIndex((p) => p.id === id) + (e.key === "ArrowDown" ? 1 : -1)];
+    if (vizinha) {
+      if (escolhidas.size > 1 && !e.shiftKey) escolhidas.clear();
+      escolherPeca(vizinha.id, { shift: e.shiftKey });
+      encaixePecasBody.querySelector(`[data-peca="${vizinha.id}"]`)?.focus();
+    }
+  } else if (e.key === "Enter" || e.key === " ") abrirPeca(id);
+  else if (e.key === "Delete") void tirarPecas(escolhidas.has(id) ? [...escolhidas] : [id]);
+  else if (e.key === "Escape") { escolhidas.clear(); pintarSelecao(); }
+  else return;
+  e.preventDefault();
+});
+
+/** Os campos da peça moram em dois lugares: a quantidade na linha, o resto na janela. */
+function ouvirNaPeca(evento, fazer) {
+  escopo.ouvir(encaixePecasBody, evento, fazer);
+  escopo.ouvir(modalPecaCorpo, evento, fazer);
 }
 
 /**
@@ -2338,9 +2648,6 @@ function atualizarPainelDoTrabalho() {
   const copias = pecasEncaixe.reduce((soma, p) => soma + (Number(p.qtd) || 0), 0);
 
   if (encaixeContagem) encaixeContagem.textContent = `${arquivos} · ${copias} cóp.`;
-  // A lixeira fica sempre à vista, e desligada com a lista vazia. Durante uma
-  // leitura quem manda é o carregamento, que a desliga e religa no fim.
-  if (btnLimparPecas && !carregamentoAtivo) btnLimparPecas.disabled = arquivos === 0;
 
 
   // Com resultado na tela, quem manda na faixa é o resultado.
@@ -2351,8 +2658,8 @@ function atualizarPainelDoTrabalho() {
     <div class="stat"><span class="stat-valor">${arquivos}</span><span class="stat-label">Arquivos</span></div>
     <div class="stat"><span class="stat-valor">${copias}</span><span class="stat-label">Peças</span></div>
     <div class="stat"><span class="stat-valor">${largura} cm</span><span class="stat-label">Mídia</span></div>
-    <div class="stat"><span class="stat-valor">—</span><span class="stat-label">Metragem</span></div>
-    <div class="stat"><span class="stat-valor">—</span><span class="stat-label">Aproveitamento</span></div>
+    <div class="stat"><span class="stat-valor">0 m</span><span class="stat-label">Metragem</span></div>
+    <div class="stat"><span class="stat-valor">0,0%</span><span class="stat-label">Aproveitamento</span></div>
   `;
 }
 
@@ -2360,10 +2667,11 @@ function atualizarPainelDoTrabalho() {
  * Mexer na largura ajusta a altura (e vice-versa) mantendo a proporção da
  * imagem: distorcer a arte para forçar o encaixe estragaria a estampa.
  */
-escopo.ouvir(encaixePecasBody, "input", (e) => {
+ouvirNaPeca("input", (e) => {
   const campo = e.target.dataset.campo;
   if (!campo) return;
-  const peca = pecasEncaixe.find((p) => p.id === Number(e.target.dataset.id));
+  const pecas = pecasDoCampo(e.target);
+  const [peca] = pecas;
   if (!peca) return;
 
   const valor = Number(e.target.value);
@@ -2378,17 +2686,31 @@ escopo.ouvir(encaixePecasBody, "input", (e) => {
   if (campo === "largura" && valor > 0) {
     peca.largura = valor;
     peca.altura = valor * proporcao;
-    const inputAltura = encaixePecasBody.querySelector(`input[data-campo="altura"][data-id="${peca.id}"]`);
+    const inputAltura = modalPecaCorpo.querySelector(`input[data-campo="altura"][data-id="${peca.id}"]`);
     if (inputAltura) inputAltura.value = noCampo(peca.altura);
   } else if (campo === "altura" && valor > 0) {
     peca.altura = valor;
     peca.largura = valor / proporcao;
-    const inputLargura = encaixePecasBody.querySelector(`input[data-campo="largura"][data-id="${peca.id}"]`);
+    const inputLargura = modalPecaCorpo.querySelector(`input[data-campo="largura"][data-id="${peca.id}"]`);
     if (inputLargura) inputLargura.value = noCampo(peca.largura);
   } else if (campo === "qtd") {
-    peca.qtd = Math.max(1, Math.floor(valor) || 1);
+    if (!(valor >= 1)) return; // campo vazio no meio da digitação
+    const naJanela = modalPecaCorpo.contains(e.target);
+    pecas.forEach((p) => {
+      p.qtd = Math.floor(valor);
+      p.qtdDoArquivo = false;
+      // A janela e a linha mostram a mesma conta.
+      const outro = (naJanela ? encaixePecasBody : modalPecaCorpo).querySelector(`input[data-campo="qtd"][data-id="${p.id}"]`);
+      if (outro) outro.value = p.qtd;
+    });
     atualizarPainelDoTrabalho();
   }
+  if (campo === "largura" || campo === "altura") {
+    const naLinha = encaixePecasBody.querySelector(`[data-medida="${peca.id}"]`);
+    if (naLinha) naLinha.textContent = medidaEscrita(peca);
+    document.getElementById("modal-peca-medida").textContent = medidaEscrita(peca);
+  }
+  desenharFolhas(); // a medida e a conta também aparecem na mesa
 });
 
 /**
@@ -2422,7 +2744,7 @@ async function alternarCorDireta(id) {
   if (!peca || !peca.arquivoDeOrigem) return;
 
   const ligando = !peca.corDireta;
-  const botao = encaixePecasBody.querySelector(`[data-cor-direta="${id}"]`);
+  const botao = modalPecaCorpo.querySelector(`[data-cor-direta="${id}"]`);
   if (botao) { botao.disabled = true; botao.textContent = "Convertendo…"; }
 
   try {
@@ -2449,13 +2771,11 @@ async function alternarCorDireta(id) {
     mostrarErroEncaixe(`"${peca.nome}": ${erro.message}`);
   } finally {
     renderPecasEncaixe();
-    const gaveta = encaixePecasBody.querySelector(`[data-detalhes="${id}"]`);
-    if (gaveta) gaveta.classList.remove("hidden");
   }
 }
 
 /**
- * Gira a peça 90° no sentido do relógio, ANTES do encaixe.
+ * Gira as peças 90° no sentido do relógio, ANTES do encaixe.
  *
  * A arte não é redesenhada: só o `rotacaoBase` muda, e cada lugar que usa a
  * arte soma esse giro (ver "O GIRO DA PEÇA ANTES DO ENCAIXE", em
@@ -2463,17 +2783,13 @@ async function alternarCorDireta(id) {
  * as do lado certo. O contorno é refeito no próximo encaixe — a chave do cache
  * das máscaras já leva o giro.
  */
-function girarPecaAntesDoEncaixe(id) {
-  const peca = pecasEncaixe.find((p) => p.id === id);
-  if (!peca) return;
-  peca.rotacaoBase = (rotacaoBaseDe(peca) + 90) % 360;
-  [peca.largura, peca.altura] = [peca.altura, peca.largura];
-  peca.ocupacao = null;
+function girarAntesDoEncaixe(pecas) {
+  pecas.forEach((peca) => {
+    peca.rotacaoBase = (rotacaoBaseDe(peca) + 90) % 360;
+    [peca.largura, peca.altura] = [peca.altura, peca.largura];
+    peca.ocupacao = null;
+  });
   renderPecasEncaixe();
-  // A lista é redesenhada inteira; a gaveta desta peça volta aberta, que é
-  // onde a pessoa estava clicando.
-  const gaveta = encaixePecasBody.querySelector(`[data-detalhes="${id}"]`);
-  if (gaveta) gaveta.classList.remove("hidden");
 }
 
 /**
@@ -2494,7 +2810,8 @@ function aplicarSentido() {
   const ligado = giroPadrao() === "fixa";
   let mudou = false;
   for (const peca of pecasEncaixe) {
-    const alvo = ligado && peca.giro === "fixa" ? sentidoUnico : 0;
+    // O molde tem o sentido do fio dele, escolhido na janela do Risco (`fio`, em graus).
+    const alvo = peca.fio !== undefined ? peca.fio : ligado && peca.giro === "fixa" ? sentidoUnico : 0;
     const antes = Number(peca.giroDoSentido) || 0;
     const delta = (alvo - antes + 360) % 360;
     peca.giroDoSentido = alvo;
@@ -2505,18 +2822,6 @@ function aplicarSentido() {
     mudou = true;
   }
   if (mudou) renderPecasEncaixe();
-}
-
-/** Marca ou desmarca uma peça, e acende a linha. */
-function alternarMarca(linha, id) {
-  const marcada = selecionadas.has(id);
-  if (marcada) selecionadas.delete(id);
-  else selecionadas.add(id);
-  linha.classList.toggle("marcada", !marcada);
-  linha.setAttribute("aria-pressed", marcada ? "false" : "true");
-  // Só a barra muda: redesenhar a tabela inteira aqui perderia a gaveta que
-  // estiver aberta e piscaria a lista a cada clique de uma seleção múltipla.
-  atualizarBarraDeGrupo();
 }
 
 /** Renomeia o pedido em todas as peças dele. Não refaz o encaixe: o motor não lê o pedido. */
@@ -2539,27 +2844,31 @@ async function renomearPedidoNaTela(atual) {
   if (r.juntou) mostrarErroEncaixe(`O pedido ${atual} entrou no ${r.pedido}, que já existia.`, "aviso");
 }
 
-/* Enter e Espaço na linha marcam, como o navegador faria num botão de
-   verdade. O Espaço também rolaria a lista, daí o `preventDefault`. */
-escopo.ouvir(encaixePecasBody, "keydown", (e) => {
-  if (e.key !== "Enter" && e.key !== " ") return;
-  const linha = e.target.closest("[data-sel-peca]");
-  if (!linha || e.target !== linha) return;
-  e.preventDefault();
-  alternarMarca(linha, Number(linha.dataset.selPeca));
-});
-
-escopo.ouvir(encaixePecasBody, "change", (e) => {
+ouvirNaPeca("change", (e) => {
   const campo = e.target.dataset.campo;
-  if (campo !== "girar" && campo !== "contorno" && campo !== "sigla") return;
-  const peca = pecasEncaixe.find((p) => p.id === Number(e.target.dataset.id));
+  if (!campo?.startsWith("molde-") && campo !== "grupo" && campo !== "contorno" && campo !== "sigla" && campo !== "qtd") return;
+  const pecas = pecasDoCampo(e.target);
+  const [peca] = pecas;
   if (!peca) return;
-  if (campo === "girar") {
-    peca.giro = e.target.value;
-    // Escolhido na gaveta também é giro próprio (ver "O GIRO PRÓPRIO DA PEÇA").
-    peca.giroProprio = true;
-    aplicarSentido();
+  // Saiu do campo com ele vazio ou zerado: volta o que valia.
+  if (campo === "qtd") {
+    if (pecas.every((p) => p.qtd === peca.qtd)) e.target.value = peca.qtd;
+    return;
+  }
+  if (campo.startsWith("molde-")) {
+    const valor = e.target.value.trim();
+    if (campo === "molde-nome" && !valor) { e.target.value = peca.molde.nome; return; }
+    pecas.forEach((p) => {
+      p.molde = { ...p.molde, ...(campo === "molde-nome" ? { nome: valor } : { tamanho: valor.toUpperCase() || "único" }) };
+      p.nome = nomeDoMolde(p.molde);
+    });
     renderPecasEncaixe();
+    return;
+  }
+  if (campo === "grupo") {
+    const grupo = e.target.value === "+" ? proximoNomeDeGrupo() : e.target.value || null;
+    pecas.forEach((p) => { p.grupo = grupo; });
+    grupoMudou("O grupo mudou. Faça o encaixe de novo para as peças saírem juntas no rolo.");
   }
   if (campo === "sigla") {
     const escrita = normalizarSigla(e.target.value);
@@ -2568,20 +2877,21 @@ escopo.ouvir(encaixePecasBody, "change", (e) => {
     e.target.value = normalizarSigla(peca.sigla) || siglaDaPeca(peca.nome);
     if (ultimoResultado) redesenharRisco();
   }
-  if (campo === "contorno") {
-    peca.contorno = e.target.value;
-    peca.ocupacao = null; // a silhueta muda: o percentual só volta no próximo encaixe
-    peca.mascaras = null;
+  if (campo === "contorno") pecas.forEach((p) => {
+    p.contorno = e.target.value;
+    p.ocupacao = null; // a silhueta muda: o percentual só volta no próximo encaixe
+    p.mascaras = null;
     // "Tirar o fundo" é para arte sobre preto ou sobre cor: o automático não
     // mexe nesses de propósito, então aqui a remoção é refeita à força.
-    if (peca.contorno === "tirar-fundo") {
+    if (p.contorno === "tirar-fundo") {
       // Usa a mesma fila do preparo automático: os dois alteram a mesma arte,
       // e a busca precisa esperar também a remoção pedida manualmente.
-      preparoDeFundo = preparoDeFundo.then(() => tirarFundoAForca(peca)).catch((erro) => {
+      fundoComecou([p]);
+      preparoDeFundo = preparoDeFundo.then(() => tirarFundoAForca(p)).catch((erro) => {
         mostrarErroEncaixe(`Não consegui tirar o fundo: ${erro.message}`);
-      });
+      }).finally(() => fundoTerminou(p));
     }
-  }
+  });
 });
 
 /**
@@ -2615,19 +2925,13 @@ function enderecoQuandoPronto(alvo, semFundo) {
  * erro seria silencioso: sairia um encaixe pior, sem nenhum aviso.
  */
 async function tirarFundoDepois(pecasPorIndice, crus) {
-  const indices = [...pecasPorIndice.keys()];
-  try {
-    // UMA remoção só, a do PDF, em resolução cheia (ver "O FUNDO É TIRADO UMA
-    // VEZ SÓ", em motores/exportarEncaixe.js). A tela abre o resultado
-    // reduzido, com o mesmo teto da arte original.
-    const semFundos = await tirarFundoDosArquivos(indices.map((i) => crus[i].file), false, null,
-      indices.map((i) => crus[i].teto));
-    let trocadas = 0;
-    for (let k = 0; k < indices.length; k++) {
-      const semFundo = semFundos[k];
-      const peca = pecasPorIndice.get(indices[k]);
-      if (!peca) continue;
-
+  // UMA remoção só, a do PDF, em resolução cheia (ver "O FUNDO É TIRADO UMA
+  // VEZ SÓ", em motores/exportarEncaixe.js). A tela abre o resultado reduzido,
+  // com o mesmo teto da arte original. Cada arte troca assim que a dela sai;
+  // quantas correm juntas quem decide é a fila dos workers.
+  await Promise.all([...pecasPorIndice].map(async ([indice, peca]) => {
+    try {
+      const [semFundo] = await tirarFundoDosArquivos([crus[indice].file], false, null, [crus[indice].teto]);
       // O preparo transfere uma cópia ao worker; a arte original continua
       // válida quando não há fundo para tirar ou o processamento falha.
       if (semFundo) {
@@ -2638,15 +2942,51 @@ async function tirarFundoDepois(pecasPorIndice, crus) {
         delete peca.reforco;
         peca.miniatura = await miniaturaDaArte(peca.img);
         peca._cacheMascaras = null; // a silhueta muda: será refeita no encaixe
-        trocadas++;
       }
+    } catch (err) {
+      // A arte crua continua valendo, então o encaixe sai — só com a silhueta
+      // menos justa. Um aviso na tela aqui atrapalharia mais do que ajuda.
+      console.error("remoção de fundo adiada:", err);
+    } finally {
+      fundoTerminou(peca);
     }
-    if (trocadas > 0) renderPecasEncaixe();
-  } catch (err) {
-    // A arte crua continua valendo, então o encaixe sai — só com a silhueta
-    // menos justa. Um aviso na tela aqui atrapalharia mais do que ajuda.
-    console.error("remoção de fundo adiada:", err);
+  }));
+}
+
+/*
+ * O ANDAMENTO DA REMOÇÃO DO FUNDO: "Removendo fundo 3 de 12" embaixo da mesa,
+ * e o brilho em cada arte que ainda espera a vez.
+ */
+const fundoStatus = document.getElementById("fundo-status");
+const fundo = { feitas: 0, total: 0 };
+
+function fundoComecou(pecas) {
+  pecas.forEach((p) => { p.tirandoFundo = true; });
+  fundo.total += pecas.length;
+  mostrarFundo();
+}
+
+function fundoTerminou(peca) {
+  peca.tirandoFundo = false;
+  fundo.feitas++;
+  // Só a linha dela: refazer a lista tomaria o campo de quem está digitando.
+  const linha = encaixePecasBody.querySelector(`[data-peca="${peca.id}"]`);
+  linha?.classList.remove("tirando-fundo");
+  const thumb = linha?.querySelector(".peca-thumb img");
+  if (thumb) thumb.src = peca.miniatura || peca.src;
+  if (pecasAbertas.includes(peca.id) && pecasAbertas[0] === peca.id) document.getElementById("modal-peca-arte").src = peca.miniatura || peca.src;
+  if (pecasEncaixe.includes(peca)) desenharFolhas();
+  mostrarFundo();
+}
+
+function mostrarFundo() {
+  const correndo = fundo.feitas < fundo.total;
+  if (fundoStatus) {
+    fundoStatus.classList.toggle("hidden", !correndo);
+    fundoStatus.querySelector("b").textContent = `${fundo.feitas} de ${fundo.total}`;
+    fundoStatus.style.setProperty("--feito", `${(fundo.feitas / Math.max(1, fundo.total)) * 100}%`);
   }
+  if (!correndo) { fundo.feitas = 0; fundo.total = 0; }
 }
 
 /**
@@ -2684,112 +3024,35 @@ async function tirarFundoAForca(peca) {
   renderPecasEncaixe();
 }
 
-/*
- * ===========================================================================
- * O QUE CADA CLIQUE NA LINHA DA PEÇA FAZ
- * ===========================================================================
- *
- *   no retângulo da linha ....... marca / desmarca a peça (para agrupar)
- *   na setinha .................. abre e fecha a gaveta de medidas
- *   duas vezes no nome .......... mostra o nome inteiro, sem cortar
- *   no × ........................ tira a peça (mais abaixo)
- *
- * A CAIXA DE MARCAR SAIU. Ela era um quadradinho de 14px na ponta esquerda de
- * uma linha de 320 — o alvo mais difícil de acertar da tela inteira, para a
- * ação mais comum dela. Agora quem marca é a linha inteira: 300px de alvo, e
- * a peça marcada fica com fundo e traço âmbar, que se lê de longe muito
- * melhor do que um tique.
- *
- * A linha é um `role="button"` com `aria-pressed`, e não uma `div` com
- * `onclick`: quem navega por teclado chega nela com Tab, aciona com Enter ou
- * Espaço (ver o ouvinte de `keydown`), e o leitor de tela anuncia se ela está
- * marcada ou não — que é exatamente o que a caixa de marcar dizia.
- *
- * ---------------------------------------------------------------------------
- * O DUPLO CLIQUE NO NOME DESFAZ A MARCA QUE O PRIMEIRO CLIQUE FEZ
- * ---------------------------------------------------------------------------
- *
- * O nome está DENTRO do retângulo que marca, então dois cliques nele são, para
- * o navegador, duas marcações. `e.detail` vale 2 no segundo clique de um par:
- * aí este trecho desfaz o que o primeiro acabou de fazer (marcar e desmarcar
- * não deixa rastro) e troca a ação por soltar o corte do nome.
- */
-escopo.ouvir(encaixePecasBody, "click", (e) => {
-  const girar = e.target.closest("[data-girar-peca]");
-  if (girar) {
-    girarPecaAntesDoEncaixe(Number(girar.dataset.girarPeca));
+/** Os botões da janela da peça, e a etiqueta do pedido na linha. */
+ouvirNaPeca("click", (e) => {
+  const giro = e.target.closest("[data-giro-peca]");
+  if (giro) {
+    giroDasPecas(pecasDoCampo(giro), giro.dataset.giroPeca);
     return;
   }
-
-  /*
-   * O × VEM ANTES DA LINHA, e não depois — foi isso que já o deixou sem efeito.
-   *
-   * Ele mora DENTRO do retângulo que marca a peça, então todo clique nele
-   * também é um clique na linha. O código que tira a peça ficava embaixo do
-   * `if (linha)`, que devolve a vez em todos os caminhos: o guarda "o × tem
-   * dono próprio" mandava sair sem fazer nada, e o dono nunca era alcançado.
-   * O botão ficou anos na tela sem tirar peça nenhuma.
-   *
-   * `closest` em vez de `e.target.dataset`: o × é texto hoje, mas no dia em que
-   * virar um ícone o clique vai cair no `<svg>` de dentro e o `dataset` some.
-   */
+  const girar = e.target.closest("[data-girar-peca]");
+  if (girar) {
+    girarAntesDoEncaixe(pecasDoCampo(girar));
+    return;
+  }
   const corDireta = e.target.closest("[data-cor-direta]");
   if (corDireta) {
     void alternarCorDireta(Number(corDireta.dataset.corDireta));
     return;
   }
-
   const tirar = e.target.closest("[data-del-peca]");
   if (tirar) {
-    tirarPecaDaLista(tirar.dataset.delPeca);
+    void tirarPecas([...pecasAbertas]);
     return;
   }
-
-  // A setinha vem primeiro: ela mora dentro da linha, e o que ela faz não é
-  // marcar.
-  const abrir = e.target.closest("[data-abrir-peca]");
-  if (abrir) {
-    const gaveta = encaixePecasBody.querySelector(`[data-detalhes="${abrir.dataset.abrirPeca}"]`);
-    if (gaveta) gaveta.classList.toggle("hidden");
-    return;
-  }
-
   const chipDoPedido = e.target.closest("[data-pedido]");
-  if (chipDoPedido) {
-    void renomearPedidoNaTela(chipDoPedido.dataset.pedido);
-    return;
-  }
-
-  const linha = e.target.closest("[data-sel-peca]");
-  if (linha) {
-    // O campo de cópias está dentro da linha e tem dono próprio. (O × também
-    // está, e já foi resolvido lá em cima — ver o porquê da ordem.)
-    if (e.target.closest("input[data-campo]")) return;
-
-    const id = Number(linha.dataset.selPeca);
-
-    if (e.detail >= 2 && e.target.closest("[data-nome-peca]")) {
-      alternarMarca(linha, id);              // desfaz o clique de um instante atrás
-      const nome = linha.querySelector("[data-nome-peca]");
-      if (nome) nome.classList.toggle("nome-inteiro");
-      return;
-    }
-    if (e.detail > 2) return;
-
-    alternarMarca(linha, id);
-    return;
-  }
-
+  if (chipDoPedido) void renomearPedidoNaTela(chipDoPedido.dataset.pedido);
 });
 
 /**
- * Tira uma peça da lista.
+ * Tira peças da lista.
  *
- * Mora fora do ouvinte de clique porque é ELA o "dono próprio" do × — enquanto
- * era um pedaço solto no fim do ouvinte, bastou o botão passar a ficar dentro
- * da linha para o caminho até aqui deixar de existir, sem erro nenhum.
- *
- * ---------------------------------------------------------------------------
  * TIRAR UMA PEÇA DERRUBA O RISCO QUE ESTAVA NA TELA.
    *
    * Uma posição do risco não guarda a arte: guarda o `indice`, que é a LINHA
@@ -2806,23 +3069,31 @@ escopo.ouvir(encaixePecasBody, "click", (e) => {
    * fecha a conta do consumo de um jeito (ver `encaixe-motor.js`), e um consumo
    * remendado seria um número quase certo estampado na barra como se fosse
    * exato. Esta loja decide corte por essa metragem. Então o risco cai, do mesmo
-   * jeito que cai em "Limpar a lista", e a procura é refeita com a lista nova —
+   * jeito que cai com uma peça tirada, e a procura é refeita com a lista nova —
    * que é o que a pessoa quer mesmo, já que a produção mudou.
    */
-function tirarPecaDaLista(id) {
-  if (!id) return;
+function tirarPecasDaLista(ids) {
+  if (!ids.length) return;
 
   const tinhaRisco = !!ultimoResultado;
-  pecasEncaixe = pecasEncaixe.filter((p) => p.id !== Number(id));
+  const lugar = pecasEncaixe.findIndex((p) => ids.includes(p.id));
+  pecasEncaixe = pecasEncaixe.filter((p) => !ids.includes(p.id));
+  // A que ocupou o lugar da tirada fica escolhida: Delete de novo tira a seguinte.
+  const seguinte = pecasEncaixe[Math.min(Math.max(lugar, 0), pecasEncaixe.length - 1)]?.id ?? null;
+  escolhidas.clear();
+  if (seguinte != null) escolhidas.add(seguinte);
+  ancoraDaEscolha = seguinte;
   if (tinhaRisco) {
     guardarResultado(null);
     encaixeResultado.classList.add("hidden");
+    redesenharMesaVazia();
     encaixeAndamento.textContent = pecasEncaixe.length
-      ? "A peça saiu da lista, então o risco anterior não vale mais. Faça o encaixe de novo."
+      ? `${ids.length > 1 ? "As peças saíram" : "A peça saiu"} da lista, então o risco anterior não vale mais. Faça o encaixe de novo.`
       : "";
     encaixeAndamento.classList.toggle("hidden", !pecasEncaixe.length);
   }
   renderPecasEncaixe();
+  if (seguinte != null) focarPeca(seguinte);
 }
 
 escopo.ouvir(encaixeGiroTodasSelect, "change", () => {
@@ -2833,7 +3104,7 @@ escopo.ouvir(encaixeGiroTodasSelect, "change", () => {
   // A exceção é a peça com giro próprio (ver "O GIRO PRÓPRIO DA PEÇA"): ela
   // foi escolhida uma a uma, de propósito, e tem selo na lista.
   const giro = giroPadrao();
-  pecasEncaixe.forEach((p) => { if (!p.giroProprio) p.giro = giro; });
+  pecasEncaixe.forEach((p) => { if (!p.giroProprio) p.giro = p.molde ? giroDoMolde(giro) : giro; });
   renderPecasEncaixe();
   aplicarSentido();
 });
@@ -3282,16 +3553,15 @@ function pintarPrevia() {
   if (!encaixeCarregamento.classList.contains("mostrando-previa")) {
     encaixeCarregamento.classList.add("mostrando-previa");
     encaixeResultado.classList.remove("hidden");
-    // O rascunho é sempre no zoom de 100%: a caixa volta ao começo do rolo.
-    const caixaDaMesa = encaixeCanvas.parentElement;
-    if (caixaDaMesa) { caixaDaMesa.scrollLeft = 0; caixaDaMesa.scrollTop = 0; }
+    // O rascunho é sempre no zoom de 100%, no começo do rolo.
+    voltarAVista();
   }
 
   const { quadro, vista, chegada, inicio } = montagem;
   const decorrido = agora - inicio;
   desenharRascunho(encaixeCanvas, {
     larguraTecido: quadro.larguraTecido, ateCm: vista,
-    metros: consumoDoMelhor, pecas: quadro.pecas, artes: pecasEncaixe,
+    pecas: quadro.pecas, artes: pecasEncaixe,
     // Fora (`null`) até a vez dela; dali em diante, no lugar.
     momento: (i) => (decorrido >= chegada[i] ? 0 : null),
   });
@@ -3335,13 +3605,17 @@ function fecharPrevia() {
 }
 
 
+/*
+ * O rodapé mostra só o tempo e a porcentagem (pedido do dono, 2026-12-28). A
+ * etapa e o detalhe que cada chamada manda vão no `title` da barra.
+ */
 function atualizarCarregamento({ etapa, titulo, detalhe, progresso } = {}) {
-  if (etapa) encaixeLoadingEtapa.textContent = String(etapa).toUpperCase();
   if (titulo) encaixeLoadingTitulo.textContent = titulo;
-  if (detalhe !== undefined) encaixeLoadingDetalhe.textContent = detalhe || "";
+  if (etapa || titulo || detalhe) encaixeLoadingBarra.title = [etapa, titulo, detalhe].filter(Boolean).join(" · ");
   if (Number.isFinite(progresso)) {
     const valor = Math.min(100, Math.max(2, progresso));
     encaixeLoadingFill.style.width = `${valor}%`;
+    encaixeLoadingPc.textContent = `${Math.round(valor)}%`;
     encaixeLoadingBarra.setAttribute("aria-valuenow", String(Math.round(valor)));
   }
 }
@@ -3351,15 +3625,15 @@ function iniciarCarregamento(totalPecas, modo) {
   if (relogioDoCarregamento) clearInterval(relogioDoCarregamento);
   carregamentoAtivo = true;
   tipoDoCarregamento = "encaixe";
+  encaixeCarregamento.classList.remove("lendo-arquivos");
   definirPrioridadeDoProcessamento(true, true);
   resultadoGeradoNesteCarregamento = false;
   inicioDoCarregamento = Date.now();
-  encaixeCarregamento.classList.remove("hidden", "concluido", "interrompido", "com-erro");
+  encaixeCarregamento.classList.remove("parado");
   encaixeCarregamento.setAttribute("aria-busy", "true");
   // Só o carregamento do ENCAIXE abre a prévia: a leitura de arquivos não tem
   // encaixe nenhum para desenhar, e lá o véu continua sendo o certo.
   abrirPrevia();
-  encaixeLoadingPecas.textContent = `${totalPecas} peça${totalPecas === 1 ? "" : "s"} no trabalho`;
   atualizarCarregamento({
     etapa: "Iniciando",
     titulo: "Preparando o encaixe",
@@ -3373,7 +3647,7 @@ function iniciarCarregamento(totalPecas, modo) {
   relogioDoCarregamento = setInterval(atualizarTempoDoCarregamento, 100);
 }
 
-function iniciarCarregamentoArquivos(totalArquivos, origem = "arquivo") {
+function iniciarCarregamentoArquivos(totalArquivos, origem = "arquivo", nomes = []) {
   if (esconderCarregamentoTimer) clearTimeout(esconderCarregamentoTimer);
   if (relogioDoCarregamento) clearInterval(relogioDoCarregamento);
   carregamentoAtivo = true;
@@ -3381,9 +3655,14 @@ function iniciarCarregamentoArquivos(totalArquivos, origem = "arquivo") {
   resultadoGeradoNesteCarregamento = false;
   inicioDoCarregamento = Date.now();
   definirPrioridadeDoProcessamento(true, false);
-  encaixeCarregamento.classList.remove("hidden", "concluido", "interrompido", "com-erro");
+  encaixeCarregamento.classList.remove("parado");
   encaixeCarregamento.setAttribute("aria-busy", "true");
-  encaixeLoadingPecas.textContent = `0 de ${totalArquivos} ${origem}${totalArquivos === 1 ? "" : "s"}`;
+  // As folhas entram já, antes de o primeiro arquivo ser lido; a caixa do
+  // andamento vira o cartão do canto (`.lendo-arquivos`) para não cobri-las.
+  encaixeCarregamento.classList.add("lendo-arquivos");
+  if (!pecasEncaixe.length) voltarAVista();
+  chegando = Array.from({ length: totalArquivos }, (_, i) => ({ nome: nomes[i] || "", pecas: null }));
+  desenharFolhas();
   btnPararBusca.classList.add("hidden");
   atualizarCarregamento({
     etapa: "Recebendo arquivos",
@@ -3410,12 +3689,10 @@ function atualizarCarregamentoArquivo(prontos, total, nome) {
     detalhe: `Arquivo ${Math.min(prontos + 1, total)} de ${total} · identificando medidas e contornos`,
     progresso: 5 + (prontos / Math.max(1, total)) * 86,
   });
-  encaixeLoadingPecas.textContent = `${prontos} de ${total} arquivo${total === 1 ? "" : "s"} pronto${prontos === 1 ? "" : "s"}`;
 }
 
 function concluirCarregamentoArquivo(indice, total) {
   const prontos = indice + 1;
-  encaixeLoadingPecas.textContent = `${prontos} de ${total} arquivo${total === 1 ? "" : "s"} pronto${prontos === 1 ? "" : "s"}`;
   atualizarCarregamento({ progresso: 5 + (prontos / Math.max(1, total)) * 86 });
 }
 
@@ -3425,13 +3702,14 @@ function finalizarCarregamento(tipo = "concluido", mensagem = {}) {
   fecharPrevia();
   if (!carregamentoAtivo) return;
   carregamentoAtivo = false;
+  chegando = null;
+  desenharFolhas();
   seguirFila();
   definirPrioridadeDoProcessamento(false, false);
   if (relogioDoCarregamento) clearInterval(relogioDoCarregamento);
   relogioDoCarregamento = null;
   atualizarTempoDoCarregamento();
   encaixeCarregamento.setAttribute("aria-busy", "false");
-  encaixeCarregamento.classList.add(tipo);
 
   const padrao = tipo === "concluido"
     ? { etapa: "Pronto", titulo: "Encaixe concluído", detalhe: "O resultado já foi atualizado abaixo." }
@@ -3440,15 +3718,23 @@ function finalizarCarregamento(tipo = "concluido", mensagem = {}) {
       : { etapa: "Atenção", titulo: "Não foi possível concluir", detalhe: "Veja o aviso abaixo e tente novamente." };
   atualizarCarregamento({ ...padrao, ...mensagem, progresso: 100 });
 
+  // Encheu: volta ao zero e fica parada, à espera do próximo.
   esconderCarregamentoTimer = setTimeout(() => {
-    if (!carregamentoAtivo) encaixeCarregamento.classList.add("hidden");
-  }, tipoDoCarregamento === "arquivos" ? 2200 : tipo === "concluido" ? 1100 : 1800);
+    if (carregamentoAtivo) return;
+    encaixeCarregamento.classList.add("parado");
+    encaixeLoadingFill.style.width = "0";
+    encaixeLoadingPc.textContent = "0%";
+    encaixeLoadingTempo.textContent = "0,0 s";
+    encaixeLoadingTitulo.textContent = "";
+    encaixeLoadingBarra.title = "";
+    encaixeLoadingBarra.setAttribute("aria-valuenow", "0");
+  }, 700);
 }
 
 escopo.ouvir(btnPararBusca, "click", () => {
   pararBusca = true;
   btnPararBusca.disabled = true;
-  btnPararBusca.textContent = "Encerrando…";
+  btnPararBusca.textContent = "Parando…";
 });
 
 /*
@@ -3456,7 +3742,8 @@ escopo.ouvir(btnPararBusca, "click", () => {
  * MINUTOS desde 2026-11-29 (pedido do dono). Nasce em 5 min (300 s); o
  * recomendado na tela é de 5 a 8,3 min (300 a 500 s). Vai de 30 s a 15 min.
  * A sugestão automática pelo tamanho do lote (`tempoSugerido`) saiu: ela
- * escrevia 10–180 s por cima do padrão.
+ * escrevia 10–180 s por cima do padrão. No lugar dela o campo vem com o tempo
+ * que trabalhos parecidos precisaram (`recomendarTempo`, logo abaixo).
  */
 const TEMPO_PADRAO_S = 300;
 function tempoDeProcuraS() {
@@ -3466,6 +3753,80 @@ function tempoDeProcuraS() {
 }
 function tempoDeProcuraMs() {
   return tempoDeProcuraS() * 1000;
+}
+
+/*
+ * O TEMPO RECOMENDADO, medido nos encaixes desta máquina (ver
+ * servidor/encaixe-aprendizado.js).
+ */
+let pedidoDeTempo = 0;
+async function recomendarTempo() {
+  const dica = document.getElementById("encaixe-tempo-dica");
+  const usadas = pecasEncaixe.filter((p) => Number(p.qtd) > 0);
+  const copias = copiasDoTrabalho();
+  const largura = Number(encaixeLarguraInput.value);
+  if (!dica || copias === 0 || !(largura > 0)) return;
+  const pedido = ++pedidoDeTempo;
+  const r = await encaixeApi.tempoRecomendado(copias, usadas.length, largura).catch(() => null);
+  // Só a última resposta vale: a largura pode ter mudado enquanto esta vinha.
+  if (!r || pedido !== pedidoDeTempo) return;
+  const minutos = formatarNumero(r.segundos / 60, r.segundos % 60 === 0 ? 0 : 1);
+  dica.textContent = `Recomendado: ${minutos} min`;
+  // Sem exemplo que baste é o padrão: o tempo que a pessoa usa fica como está.
+  if (r.faltam > 0 || tempoDigitadoAgora) return;
+  encaixeTempoInput.value = String(r.segundos / 60);
+  // Recomendação não é ajuste da pessoa: não fica guardada para o próximo.
+  tempoAjustadoPeloUsuario = false;
+}
+
+/*
+ * O contorno da peça em 24 colunas (o topo e a base de cada uma, de 0 a 1), e
+ * a medida dela sem a sobra transparente do arquivo. Sai do `desenho`, que é a
+ * silhueta SEM a folga: a mesma peça com outro espaço tem que dar o mesmo.
+ */
+const COLUNAS_DO_CONTORNO = 24;
+function contornoDaPeca(mascaras, passo) {
+  const m = mascaras && mascaras.rotacoes && mascaras.rotacoes[0];
+  if (!m || !m.desenho) return null;
+  const topo = new Array(m.cols).fill(-1);
+  const base = new Array(m.cols).fill(-1);
+  let x0 = m.cols, x1 = -1, y0 = m.rows, y1 = -1;
+  for (let y = 0; y < m.rows; y++) {
+    for (let x = 0; x < m.cols; x++) {
+      if (!m.desenho[y * m.cols + x]) continue;
+      if (topo[x] < 0) topo[x] = y;
+      base[x] = y;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    }
+  }
+  if (x1 < 0) return null;
+  const altura = y1 - y0 + 1;
+  const contorno = [];
+  for (let k = 0; k < COLUNAS_DO_CONTORNO; k++) {
+    const x = x0 + Math.floor((k + 0.5) * (x1 - x0 + 1) / COLUNAS_DO_CONTORNO);
+    const vazia = topo[x] < 0;
+    contorno.push(vazia ? 0 : (topo[x] - y0) / altura, vazia ? 0 : (base[x] - y0 + 1) / altura);
+  }
+  return {
+    contorno: contorno.map((v) => Math.round(v * 1000) / 1000),
+    largura: (x1 - x0 + 1) * passo, altura: altura * passo,
+  };
+}
+
+/** As peças do trabalho como modelagens: uma por arquivo, sem as cópias. */
+function modelagensDoTrabalho(pecas, passo) {
+  return pecas.filter((p) => p.qtd > 0 && p.largura > 0 && p.altura > 0).map((p) => {
+    const c = contornoDaPeca(p._cacheMascaras, passo);
+    if (!c) return null;
+    return {
+      nome: p.nome, qtd: p.qtd, ocupacao: p.ocupacao, contorno: c.contorno,
+      // A grade arredonda para cima; arte justa na peça tem a medida exata.
+      largura: Math.min(p.largura, c.largura), altura: Math.min(p.altura, c.altura),
+    };
+  }).filter(Boolean);
 }
 
 /**
@@ -3834,9 +4195,9 @@ async function optmizar({
   pararBusca = false;
   iniciarCarregamento(pecasEncaixe.reduce((soma, p) => soma + (Number(p.qtd) || 0), 0), modoDeEncaixe);
   btnEncaixar.disabled = true;
-  btnEncaixar.textContent = "Procurando…";
+  btnEncaixarRotulo.textContent = "Procurando…";
   btnPararBusca.disabled = false;
-  btnPararBusca.textContent = "Cancelar preparação";
+  btnPararBusca.textContent = "Parar";
   btnPararBusca.classList.remove("hidden");
   encaixeAndamento.classList.add("hidden");
   encaixeAndamento.textContent = "";
@@ -3883,7 +4244,7 @@ async function optmizar({
    * encaixe recebe cada peça embrulhada — caixa maior e a faixa preta já na
    * imagem. A lista (`pecasEncaixe`) continua com a peça de verdade.
    */
-  const bordaMm = bordaPedida();
+  const bordaMm = emRisco() ? 0 : bordaPedida();
   const bordaCor = corDaBordaEscolhida;
   const pecasNoEncaixe = pecasEncaixe.map((peca) => comBorda(peca, bordaMm, bordaCor));
 
@@ -3905,7 +4266,6 @@ async function optmizar({
     return;
   }
 
-  encaixeLoadingPecas.textContent = `${itens.length} peça${itens.length === 1 ? "" : "s"} no trabalho`;
   // Devolve a vez ao navegador para o aviso aparecer antes do trabalho pesado.
   // O timer é de propósito: requestAnimationFrame não dispara com a aba em
   // segundo plano, e aí o encaixe nunca começaria.
@@ -4061,7 +4421,6 @@ async function optmizar({
      */
     const midiaCaixa = medirPelaCaixa(itens, larguraTecido, espaco, comprimentoBancada);
 
-    btnPararBusca.textContent = "Finalizar";
     // A busca vai para os workers (encaixe-paralelo.js) e volta com o melhor
     // de todas as fatias. Sem worker disponível, ela mesma cai na busca de uma
     // thread só — daqui não muda nada: mesma chamada, mesmo resultado.
@@ -4070,11 +4429,17 @@ async function optmizar({
     const largas = itens.filter((it) => !cabeNaMidia(it, larguraTecido));
     const itensDaBusca = largas.length > 0 ? itens.filter((it) => cabeNaMidia(it, larguraTecido)) : itens;
     comecarDiagnostico(itensDaBusca, larguraTecido, espaco);
+    // A curva da busca: em que instante cada melhora apareceu. É dela que sai o
+    // tempo recomendado dos próximos (ver servidor/encaixe-aprendizado.js).
+    const curvaDaBusca = [];
+    const pedidoMs = tempoDeProcuraMs();
+    const inicioDaBusca = Date.now();
+    const partidaGuardada = largas.length === 0 ? partidaDoGuardado(guardadoAntes, passo) : null;
     const doMotor = itensDaBusca.length === 0 ? resultadoSemBusca() : await buscarMelhorEncaixeEmParalelo(itensDaBusca, {
       larguraTecido, espaco, comprimentoBancada, passo, raio, alturaMax, motores,
       // O melhor encaixe deste trabalho exato, para a compactação continuar
       // dele (ver "O MELHOR JÁ CONSEGUIDO VIRA A PARTIDA", em encaixeParalelo.js).
-      partidaGuardada: largas.length === 0 ? partidaDoGuardado(guardadoAntes, passo) : null,
+      partidaGuardada,
       memoria: aprendido ? aprendido.memoria : null,
       // O RECORDE VEM DA CHAVE EXATA, NÃO DO BALDE.
       //
@@ -4126,9 +4491,19 @@ async function optmizar({
       maxReceitasBase: loteGrande && modoDeEncaixe === "contorno" ? 2 : null,
       tentativasPorLote: loteGrande ? 1 : 8,
       deveParar: () => pararBusca,
-      aoProgredir: (estado) => mostrarAndamento(estado, aprendido),
+      aoProgredir: (estado) => {
+        const ultimo = curvaDaBusca[curvaDaBusca.length - 1];
+        if (estado.consumo > 0 && (!ultimo || estado.consumo < ultimo[1])) {
+          curvaDaBusca.push([Date.now() - inicioDaBusca, estado.consumo]);
+        }
+        mostrarAndamento(estado, aprendido);
+      },
       aoDesenhar: (especieOuQuadro, resultado) => receberTentativa(especieOuQuadro, resultado, larguraTecido),
     });
+    const decorridoMs = Date.now() - inicioDaBusca;
+    // O que a busca entregou fecha a curva: é contra ele que ela é medida.
+    if (doMotor && doMotor.consumo > 0) curvaDaBusca.push([decorridoMs, doMotor.consumo]);
+    const buscaInterrompida = pararBusca;
     emitirDiagnostico(null, doMotor);
     guardarResultado(assentarAsLargas(doMotor, largas, { larguraTecido, espaco, comprimentoBancada, passo }),
       { semJanela: true });
@@ -4261,6 +4636,16 @@ async function optmizar({
       // atualização continua rodando o encaixe-rede.js que ela baixou, e o
       // carimbo tem que ser o dela. Ver `REDE_VERSAO_FEATURES`.
       featuresVersao: REDE_VERSAO_FEATURES,
+      // Com contorno (borda) a silhueta não é a da modelagem: não se guarda.
+      modelagens: bordaMm > 0 ? null : modelagensDoTrabalho(pecasNoEncaixe, passo),
+      tempo: largas.length > 0 || itensDaBusca.length === 0 ? null : {
+        pedidoMs, decorridoMs,
+        curva: curvaDaBusca,
+        formatos: pecasNoEncaixe.filter((p) => p.qtd > 0).length,
+        interrompido: buscaInterrompida,
+        comPartida: Boolean(partidaGuardada),
+        nucleos: navigator.hardwareConcurrency || null,
+      },
     });
 
     // Qual busca foi esta, para o relatório saber o que virou arquivo.
@@ -4300,10 +4685,9 @@ async function optmizar({
         guardarResultado(daBusca);
         renderResultado();
       } else if (voltou) {
-        // Sem o resumo técnico: só o que importa para quem vai imprimir.
-        encaixeAndamento.textContent =
-          `A tela ficou com o melhor encaixe já conseguido com estas peças: ${metrosNaTela(guardadoAntes.consumo)}.`;
-        encaixeAndamento.classList.remove("hidden");
+        // Sem recado (pedido do dono, 2026-12-28): a metragem está no rodapé.
+        encaixeAndamento.textContent = "";
+        encaixeAndamento.classList.add("hidden");
         console.info("[encaixe]", `esta procura deu ${metrosNaTela(consumoDaBusca)} ·`, resumoDaBusca);
       } else if (traduzirIndicesDoGuardado(guardadoAntes.pecas, pecasEncaixe)) {
         // A tabela de peças mudou desde aquele encaixe: não dá para trazê-lo de
@@ -4582,30 +4966,6 @@ function renderResultado() {
     `;
   }
 
-  /*
-   * E o resultado repetido no pé da coluna, colado no botão que o produziu.
-   * A metragem também está na faixa, mas lá é número no meio de outros; aqui
-   * é a resposta ao clique, e é para cá que o olho volta depois de apertar.
-   */
-  if (encaixeResumoLateral) {
-    encaixeResumoLateral.classList.remove("hidden");
-    encaixeResumoLateral.innerHTML = `
-      <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-        <span class="font-mono text-2xl leading-none font-bold text-ambar">${formatarNumero(midia / 100, 2)}</span>
-        <span class="text-sm font-semibold text-ambar">m</span>
-        <span class="text-[11px] text-tinta-apagada">em ${r.larguraTecido} cm</span>
-      </div>${
-      bancadas.length > 1 ? `
-      <p class="mt-1.5 mb-0 text-[11px] text-tinta-fraca">${bancadas.length} bancadas</p>` : ""}${
-      economia ? `
-      <p class="mt-2 mb-0 border-t border-linha pt-2 text-[12px] leading-snug text-tinta-fraca" title="O mesmo trabalho com cada peça no retângulo inteiro dela, em fileiras, arredondado para cima: ${formatarMetros(quadrado)}">
-        Economizou <b class="font-semibold text-ambar">${formatarMetros(economia.cm)} (${formatarPorcento(economia.porcento)})</b>
-        contra o encaixe no quadrado
-      </p>` : ""}
-    `;
-  }
-
-
   // Em centímetro, que é a unidade que o campo do modal pergunta. Estava em
   // milímetro, de quando o campo também era — e ler "5 mm" de volta depois de
   // digitar "0,5" faz a pessoa conferir a conta em vez de confiar nela.
@@ -4689,19 +5049,7 @@ function renderResultado() {
   }
 
   encaixeResultado.classList.remove("hidden");
-  vistaDoRisco = desenharEncaixe(encaixeCanvas, r,
-    { escala: null, comLegenda: true, zoom: zoomDoRisco, selecao: selecaoNoRisco, pedidos: visaoDosPedidos(r), janela: true });
-
-  // A barra de rolagem só aparece depois que o desenho entra na caixa, e ela
-  // come alguns pixels da medida que decidiu a escala. Deitado quem manda é a
-  // altura (a barra horizontal a diminui); em pé, a largura. Se sobrou rolagem
-  // no sentido errado, redesenha com a medida já correta.
-  const wrap = encaixeCanvas.parentElement;
-  const sobrou = wrap && (wrap.scrollHeight > wrap.clientHeight + 1);
-  if (sobrou) {
-    vistaDoRisco = desenharEncaixe(encaixeCanvas, r,
-    { escala: null, comLegenda: true, zoom: zoomDoRisco, selecao: selecaoNoRisco, pedidos: visaoDosPedidos(r), janela: true });
-  }
+  redesenharEncaixe();
 }
 
 // ==================== DESENHO ====================
@@ -4740,7 +5088,7 @@ function renderResultado() {
 function escolherOndeSalvar(nomeSugerido, descricao, tipo) {
   const extensao = nomeSugerido.slice(nomeSugerido.lastIndexOf("."));
 
-  if (!window.showSaveFilePicker) return Promise.resolve(destinoDeDownload(nomeSugerido));
+  if (!window.showSaveFilePicker) return perguntarNomeEBaixar(nomeSugerido);
 
   return window.showSaveFilePicker({
     suggestedName: nomeSugerido,
@@ -4761,9 +5109,41 @@ function escolherOndeSalvar(nomeSugerido, descricao, tipo) {
       // exportação para por aqui, calada.
       if (erro && erro.name === "AbortError") return null;
       console.warn("[encaixe] a caixa de salvar não abriu; vai como download:", erro);
-      return destinoDeDownload(nomeSugerido);
+      return perguntarNomeEBaixar(nomeSugerido);
     },
   );
+}
+
+/*
+ * SEM A CAIXA DO SISTEMA, O NOME É PERGUNTADO AQUI (pedido do dono,
+ * 2026-11-18: "não consigo colocar o nome nos encaixes, mesmo exportando
+ * apenas 1, sem bancada"). Com bancada o nome sempre foi perguntado
+ * (`escolherPastaDeSaida`); sem bancada a única chance de dar nome era a caixa
+ * de "salvar como" — e onde ela não abre (a janela do app instalado, ou o
+ * navegador que recusa por o clique já ter "esfriado") o arquivo caía em
+ * Downloads como "encaixe-1,23m.pdf", sem ninguém escolher. E é esse nome que
+ * vira o trabalho na Reposição. Agora vai para Downloads com o nome digitado.
+ */
+async function perguntarNomeEBaixar(nomeSugerido) {
+  const ponto = nomeSugerido.lastIndexOf(".");
+  const extensao = ponto > 0 ? nomeSugerido.slice(ponto) : "";
+  const nome = await uiPergunta({
+    titulo: "Nome do arquivo",
+    kicker: "EXPORTAR",
+    texto: "O arquivo será gravado na pasta de downloads com este nome.",
+    confirmar: "Salvar",
+    valor: extensao ? nomeSugerido.slice(0, ponto) : nomeSugerido,
+    exemplo: "nome do trabalho",
+  });
+  if (!nome) return null;
+  // Fora o que o Windows não aceita, e sem a extensão que a pessoa possa ter
+  // escrito: ela é posta de volta no fim.
+  const semExtensao = extensao && nome.toLowerCase().endsWith(extensao.toLowerCase())
+    ? nome.slice(0, -extensao.length)
+    : nome;
+  const base = semExtensao.replace(/[\\/:*?"<>|]/g, "-").trim();
+  if (!base) return null;
+  return destinoDeDownload(base + extensao);
 }
 
 /** O plano B: o arquivo inteiro na memória e o download de sempre. */
@@ -4898,7 +5278,7 @@ function avisarQueSalvou(nome) {
  * downloads. Continuam sendo arquivos separados, que é o que importa; só não
  * dá para escolher onde.
  */
-async function escolherPastaDeSaida(quantos) {
+async function escolherPastaDeSaida(quantos, tipo = "PDF") {
   let pasta = null;
   if (window.showDirectoryPicker) {
     try {
@@ -4911,10 +5291,10 @@ async function escolherPastaDeSaida(quantos) {
   const nome = await uiPergunta({
     titulo: "Nome dos arquivos",
     kicker: "EXPORTAR EM TAMANHO REAL",
-    texto: `O rolo sai em ${quantos} bancadas, e cada uma vira um PDF separado. `
-      + `Eles serão gravados como "nome-bancada-01.pdf", "nome-bancada-02.pdf", e assim por diante`
+    texto: `O rolo sai em ${quantos} bancadas, e cada uma vira um ${tipo} separado. `
+      + `Eles serão gravados como "nome-bancada-01.${tipo.toLowerCase()}", "nome-bancada-02.${tipo.toLowerCase()}", e assim por diante`
       + `${pasta ? ` na pasta ${pasta.name}` : " na pasta de downloads"}.`,
-    confirmar: "Gerar os PDFs",
+    confirmar: "Gerar os arquivos",
     valor: `encaixe-${new Date().toISOString().slice(0, 10)}`,
     exemplo: "nome do trabalho",
   });
@@ -4923,7 +5303,7 @@ async function escolherPastaDeSaida(quantos) {
   // O nome vem digitado e vira nome de arquivo: fora o que o Windows não
   // aceita, e sem o ".pdf" que a pessoa possa ter escrito (ele é acrescentado
   // depois do número da bancada).
-  const base = nome.replace(/\.pdf$/i, "").replace(/[\\/:*?"<>|]/g, "-").trim();
+  const base = nome.replace(/\.(pdf|plt|dxf)$/i, "").replace(/[\\/:*?"<>|]/g, "-").trim();
   if (!base) return null;
 
   return {
@@ -4984,16 +5364,23 @@ const exportarDetalhe = document.getElementById("exportar-detalhe");
 const exportarAviso = document.getElementById("exportar-aviso");
 const exportarTempo = document.getElementById("exportar-tempo");
 const btnExportarFechar = document.getElementById("btn-exportar-fechar");
+const btnExportarCancelar = document.getElementById("btn-exportar-cancelar");
+const btnExportarPasta = document.getElementById("btn-exportar-pasta");
+const exportarEtapaMontar = document.getElementById("exportar-etapa-montar");
+/** O que cancela a ripagem em curso, e o que ela gravou por último. */
+let cancelarRipagem = null;
+let ultimoRipado = "";
 
+/** O pedido de esperar, como vem na tela: o fim e o erro escrevem por cima. */
+const avisoOriginal = exportarAviso ? exportarAviso.innerHTML : "";
 const ETAPAS = ["preparar", "enviar", "montar", "gravar"];
 const PESO_DA_ETAPA = { preparar: 0.04, enviar: 0.24, montar: 0.57, gravar: 0.15 };
 
 const mb = (bytes) => (bytes / 1048576).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
-function criarAndamentoDoExportar(quantosArquivos) {
+function criarAndamentoDoExportar(quantosArquivos, ripando = false) {
   let relogio = null;
   const comeco = Date.now();
-  const avisoOriginal = exportarAviso ? exportarAviso.innerHTML : "";
 
   /*
    * ETAPA POR ETAPA (pedido do dono, 2026-10-27).
@@ -5074,10 +5461,13 @@ function criarAndamentoDoExportar(quantosArquivos) {
   return {
     abrir() {
       delete exportarCaixa.dataset.fim;
-      exportarTitulo.textContent = "Gerando o PDF";
+      exportarTitulo.textContent = ripando ? "Ripando" : "Gerando o PDF";
       exportarSubtitulo.textContent = quantosArquivos > 1
         ? `${quantosArquivos} arquivos, um por bancada, em tamanho real`
-        : "Em tamanho real, com as artes originais";
+        : ripando ? "Em tamanho real, com o perfil de cor escolhido" : "Em tamanho real, com as artes originais";
+      exportarEtapaMontar.textContent = ripando ? "Separando as cores" : "Montando o PDF";
+      btnExportarCancelar.classList.add("hidden");
+      btnExportarPasta.classList.add("hidden");
       if (exportarAviso) {
         exportarAviso.innerHTML = avisoOriginal;
         exportarAviso.classList.remove("hidden");
@@ -5112,7 +5502,17 @@ function criarAndamentoDoExportar(quantosArquivos) {
       if (andamento.fase === "montando") {
         const feitas = andamento.feitas || 0;
         const total = andamento.total || 1;
-        passar("montar", feitas / total, `Peça ${feitas} de ${total} colocada no PDF${deArquivo(arquivo)}`, arquivo);
+        // Abrir as artes é quase tudo no PDF e pouco na ripagem, que conta por `parte`.
+        const abrir = ripando ? 0.15 : 0.9;
+        if (andamento.preparando && andamento.parte === undefined) {
+          passar("montar", feitas / total * abrir, `Preparando a arte ${Math.min(feitas + 1, total)} de ${total}${deArquivo(arquivo)}`, arquivo);
+        } else if (ripando) {
+          const parte = andamento.preparando ? 0 : andamento.parte || 0;
+          passar("montar", abrir + (1 - abrir) * parte,
+            `${andamento.preparando ? "Preparando a folha" : `Separando as cores · ${Math.floor(parte * 100)}%`}${deArquivo(arquivo)}`, arquivo);
+        } else {
+          passar("montar", abrir, `Colocando as peças no PDF${deArquivo(arquivo)}`, arquivo);
+        }
       } else if (andamento.fase === "conferindo") {
         passar("montar", 1, `Conferindo a metragem do plano${deArquivo(arquivo)}…`, arquivo);
       } else if (andamento.fase === "gravando") {
@@ -5122,23 +5522,30 @@ function criarAndamentoDoExportar(quantosArquivos) {
           : `${mb(andamento.bytes)} MB gravados${deArquivo(arquivo)}`, arquivo);
       }
     },
-    pronto(onde) {
+    /** `avisos` é o que o motor quer que a pessoa saiba antes de imprimir. */
+    pronto(onde, avisos = []) {
+      btnExportarCancelar.classList.add("hidden");
       // O arquivo já está gravado; a tela termina de passar as etapas que
       // faltam e só então diz que acabou.
       for (const e of ETAPAS) alvo[e] = 1;
       detalheDa.gravar = detalheDa.gravar || "Gravando o arquivo…";
       // A barra tem `transition: width 0.3s`: espera ela chegar ao fim antes
       // de trocar o título, senão o "pronto" aparece com a barra ainda enchendo.
-      aoTerminar = () => setTimeout(() => this.terminou(onde), 350);
+      aoTerminar = () => setTimeout(() => this.terminou(onde, avisos), 350);
       if (!quadro) quadro = requestAnimationFrame(andar);
     },
-    terminou(onde) {
+    terminou(onde, avisos) {
       clearInterval(relogio);
       exportarCaixa.dataset.fim = "ok";
-      exportarTitulo.textContent = "Exportação";
-      exportarSubtitulo.textContent = "Ripping";
+      exportarTitulo.textContent = ripando ? "Pronto para imprimir" : "PDF pronto";
+      exportarSubtitulo.textContent = ripando ? "O arquivo da impressora foi gerado" : "Em tamanho real, com as artes originais";
       exportarDetalhe.textContent = `Salvo em ${onde}`;
-      if (exportarAviso) exportarAviso.classList.add("hidden");
+      if (exportarAviso) {
+        exportarAviso.classList.toggle("hidden", avisos.length === 0);
+        exportarAviso.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><use href="icones.svg#circle-alert" /></svg>'
+          + `<span><b>Antes de imprimir:</b> ${avisos.map(escapeHtml).join("; ")}.</span>`;
+      }
+      btnExportarPasta.classList.toggle("hidden", !ripando);
       btnExportarFechar.classList.remove("hidden");
       btnExportarFechar.focus();
     },
@@ -5147,7 +5554,8 @@ function criarAndamentoDoExportar(quantosArquivos) {
       aoTerminar = null;
       clearInterval(relogio);
       exportarCaixa.dataset.fim = "erro";
-      exportarTitulo.textContent = "O PDF não saiu";
+      exportarTitulo.textContent = ripando ? "A ripagem não saiu" : "O PDF não saiu";
+      btnExportarCancelar.classList.add("hidden");
       exportarSubtitulo.textContent = "Nada foi gravado pela metade de propósito";
       exportarDetalhe.textContent = mensagem;
       if (exportarAviso) {
@@ -5168,6 +5576,15 @@ function criarAndamentoDoExportar(quantosArquivos) {
   };
 }
 
+if (btnExportarCancelar) {
+  escopo.ouvir(btnExportarCancelar, "click", () => {
+    if (!cancelarRipagem) return;
+    btnExportarCancelar.classList.add("hidden");
+    exportarDetalhe.textContent = "Cancelando…";
+    cancelarRipagem();
+  });
+  escopo.ouvir(btnExportarPasta, "click", () => { encaixeApi.abrirRipados(ultimoRipado).catch(() => {}); });
+}
 if (btnExportarFechar) {
   escopo.ouvir(btnExportarFechar, "click", () => {
     modalExportar.classList.add("hidden");
@@ -5204,7 +5621,74 @@ if (btnExportarFechar) {
  * Sem bancada, nada disso acontece: é um rolo só, um arquivo só, e a caixa de
  * salvar do sistema como sempre foi.
  */
-async function baixarEncaixeEmPdf() {
+/**
+ * PARA RIPAR: o nome, que vira o do arquivo na pasta dos ripados, e a chance de
+ * desistir quando o encaixe é mais largo que a máquina. O arquivo não passa
+ * pela tela (ver `encaixeApi.rip`), por isso não há caixa de salvar.
+ */
+async function prepararRipagem(r, sugestao, quantos) {
+  const saida = useSaidaDoRip.getState();
+  if (!saida.catalogo) await saida.carregar();
+  const { catalogo, erro } = useSaidaDoRip.getState();
+  const { nome: padrao, modo: id, icc, ajustes } = padraoAtual(useSaidaDoRip.getState());
+  const modo = catalogo && catalogo.modos.find((m) => m.id === id);
+  if (!modo) {
+    await uiAlert(catalogo ? "Escolha a saída do RIP, ao lado do Exportar." : erro || "O motor do RIP não respondeu. Feche e abra o Optmize.");
+    return null;
+  }
+  if (modo.extensao === "prt" && r.larguraTecido * 10 > modo.larguraMm) {
+    const cm = (n) => n.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+    const seguir = await uiConfirm(`O encaixe tem ${cm(r.larguraTecido)} cm de largura e a saída "${modo.nome}" imprime até ${cm(modo.larguraMm / 10)} cm. `
+      + "O que passar disso não sai. Ripar assim mesmo?");
+    if (!seguir) return null;
+  }
+  const nome = await uiPergunta({
+    titulo: "Nome do arquivo",
+    kicker: "RIPAR",
+    texto: `${padrao}: ${modo.nome}. ${quantos > 1 ? `São ${quantos} bancadas, um arquivo para cada. ` : ""}Vai para a pasta ${catalogo.pasta}.`,
+    confirmar: "Ripar",
+    valor: sugestao,
+    exemplo: "nome do trabalho",
+  });
+  const base = nome && nome.replace(/\.(prt|tiff?)$/i, "").replace(/[\\/:*?"<>|]/g, "-").trim();
+  return base ? { base, onde: catalogo.pasta, rip: { modo: modo.id, icc, ajustes } } : null;
+}
+
+const baixarEncaixeEmPdf = () => tirarEncaixe(false);
+const riparEncaixe = () => tirarEncaixe(true);
+
+/** O risco em PLT ou DXF, do contorno exato de cada molde. Um arquivo por bancada. */
+async function exportarRisco(formato) {
+  const r = ultimoResultado;
+  if (!r || r.posicoes.length === 0 || recusouPorTrava()) return;
+  const bancadas = bancadasDoResultado(r);
+  const riscos = bancadas.length > 1
+    ? bancadas.map((b) => montarRisco(r.posicoes.filter((p) => (p.bancada || 0) === b.numero), r.larguraTecido, b.fundo - b.topo, b.topo))
+    : [montarRisco(r.posicoes, r.larguraTecido, r.consumo)];
+  const cruzam = riscos.reduce((soma, x) => soma + cruzamentosDoRisco(x).length, 0);
+  if (cruzam && !await uiConfirm(`${cruzam === 1 ? "Um par de peças se cruza" : `${cruzam} pares de peças se cruzam`} no contorno exato. `
+    + "Aumente o espaço entre as peças e refaça o risco. Exportar assim mesmo?")) return;
+  try {
+    if (riscos.length === 1) {
+      const enfesto = enfestos.get(areaAtiva);
+      const saida = await escolherOndeSalvar(`${enfesto ? nomeDoEnfesto(enfesto).replace(/ · /g, " - ").replace(/[\\/:*?"<>|]/g, "-") : "risco"}-${(r.consumo / 100).toFixed(2).replace(".", ",")}m.${formato}`,
+        formato === "plt" ? "PLT para o plotter" : "DXF para a mesa de corte", "application/octet-stream");
+      if (saida) await saida.gravar(arquivoDoRisco(riscos[0], formato));
+      return;
+    }
+    const saida = await escolherPastaDeSaida(riscos.length, formato.toUpperCase());
+    if (!saida) return;
+    for (let i = 0; i < riscos.length; i++) {
+      const destino = await saida.criar(`${saida.base}-bancada-${String(i + 1).padStart(2, "0")}.${formato}`);
+      await destino.gravar(arquivoDoRisco(riscos[i], formato));
+    }
+  } catch (err) {
+    console.error("[encaixe] falhou ao exportar o risco:", err);
+    mostrarErroEncaixe(`Não consegui exportar o risco: ${err.message}`);
+  }
+}
+
+async function tirarEncaixe(ripando) {
   const r = ultimoResultado;
   if (!r || r.posicoes.length === 0) return;
   // O PDF é a saída que mais interessa travar: é ele que vai para a impressora.
@@ -5232,16 +5716,16 @@ async function baixarEncaixeEmPdf() {
    * `escolherOndeSalvar`) — e desistir nela não custa os vinte segundos de
    * montagem de um PDF que ninguém ia querer.
    */
-  const saida = emPedacos
+  const saida = ripando ? await prepararRipagem(r, nome, bancadas.length) : emPedacos
     ? await escolherPastaDeSaida(bancadas.length)
     : await escolherOndeSalvar(`${nome}.pdf`, "PDF em tamanho real", "application/pdf");
   if (!saida) return;
 
   // O andamento vai no modal (ver "O ANDAMENTO DO EXPORTAR"); o botão só
   // trava, para ninguém pedir um segundo PDF por cima do primeiro.
-  btnExportar.disabled = true;
-  btnExportarRotulo.textContent = "Exportando…";
-  const andamento = criarAndamentoDoExportar(bancadas.length);
+  travarSaidas(true);
+  if (!ripando) btnExportarRotulo.textContent = "Exportando…";
+  const andamento = criarAndamentoDoExportar(Math.max(1, bancadas.length), ripando);
   andamento.abrir();
   await new Promise((pronto) => setTimeout(pronto, 20));
 
@@ -5338,6 +5822,40 @@ async function baixarEncaixeEmPdf() {
       marca: visao ? marcaParaOPdf(visao.marcas[indiceDa.get(p)], deslocamento) : undefined,
     });
 
+    if (ripando) {
+      const partes = emPedacos ? bancadas : [{ topo: 0, fundo: r.consumo }];
+      const avisos = new Set();
+      for (let i = 0; i < partes.length; i++) {
+        const { numero, topo, fundo } = partes[i];
+        const daParte = emPedacos ? r.posicoes.filter((p) => (p.bancada || 0) === numero) : r.posicoes;
+        const feito = await encaixeApi.rip({
+          sessao,
+          larguraTecido: r.larguraTecido,
+          consumo: fundo - topo,
+          nome: emPedacos ? `${saida.base}-bancada-${String(i + 1).padStart(2, "0")}` : saida.base,
+          imagens,
+          bordas,
+          razaoCaixa,
+          posicoes: daParte.map((p) => ({ ...daPeca(p, topo), bancada: 0 })),
+          manterSessao: true,
+          ...saida.rip,
+        }, (a) => {
+          // Cobrada a metragem, não há mais o que cancelar.
+          if (a.fase === "conferindo") btnExportarCancelar.classList.add("hidden");
+          andamento.pdf(a, i);
+        }, (cancelar) => {
+          cancelarRipagem = cancelar;
+          btnExportarCancelar.classList.remove("hidden");
+        });
+        feito.avisos.forEach((a) => avisos.add(a));
+        ultimoRipado = feito.arquivo;
+      }
+      andamento.pronto(partes.length > 1 ? `${partes.length} arquivos em ${saida.onde}` : `${saida.onde}\\${ultimoRipado}`, [...avisos]);
+      avisarSemSigla(visao);
+      void guardarParaReposicao(r, saida.base);
+      return;
+    }
+
     if (!emPedacos) {
       // O PDF escorre do servidor direto para o arquivo escolhido: ele não
       // passa inteiro pela memória do navegador em nenhum momento.
@@ -5401,24 +5919,32 @@ async function baixarEncaixeEmPdf() {
     // O recado amigável não pode ser o fim da linha: erro de programa aqui
     // (função que não existe, resposta fora do formato) sairia disfarçado de
     // "arte ruim" e ninguém acharia.
-    console.error("[encaixe] falhou ao gerar o PDF:", err);
+    if (err.cancelado) { andamento.fechar(); return; }
+    console.error(`[encaixe] falhou ao ${ripando ? "ripar" : "gerar o PDF"}:`, err);
     andamento.falhou(err.message);
-    mostrarErroEncaixe(`Não consegui gerar o PDF: ${err.message}`);
+    mostrarErroEncaixe(`Não consegui ${ripando ? "ripar" : "gerar o PDF"}: ${err.message}`);
   } finally {
-    btnExportar.disabled = !!producaoTravada();
+    cancelarRipagem = null;
+    travarSaidas(!!producaoTravada());
     btnExportarRotulo.textContent = ROTULO_EXPORTAR;
   }
 }
 
 /*
- * A ÚNICA SAÍDA É O PDF EM TAMANHO REAL (2026-10-19).
+ * AS SAÍDAS SÃO O PDF EM TAMANHO REAL (2026-10-19) E O ARQUIVO DA IMPRESSORA
+ * (2026-12-28). As duas são feitas pelo motor, das artes originais.
  *
  * Havia também o PNG e o "Imprimir" do navegador, num menu. Os dois saíam do
  * DESENHO DA TELA — prévia reduzida, cor convertida pelo navegador — e não da
  * arte original, e a produção os usava como se fossem a arte. O PDF é o único
  * caminho que leva a arte do jeito que ela chegou.
  */
-escopo.ouvir(btnExportar, "click", baixarEncaixeEmPdf);
+escopo.ouvir(btnExportar, "click", () => {
+  const formato = document.getElementById("risco-formato").value;
+  if (formato !== "pdf" && ultimoResultado?.posicoes.every((p) => p.item.molde)) void exportarRisco(formato);
+  else void baixarEncaixeEmPdf();
+});
+if (btnRipar) escopo.ouvir(btnRipar, "click", riparEncaixe);
 
 /*
  * ---------------------------------------------------------------------------
@@ -5437,8 +5963,25 @@ escopo.ouvir(btnExportar, "click", baixarEncaixeEmPdf);
 function redesenharMesaVazia() {
   if (!encaixeCanvasVazio) return;
   if (!encaixeResultado.classList.contains("hidden")) return;
+  const larguraTecido = Number(encaixeLarguraInput.value) || 0;
+  if (larguraTecido > 0 && encaixeCanvasVazio.parentElement.clientHeight > 40 && folhasNaMesa.length) arrumarFolhas(larguraTecido);
+  else {
+    comprimentoDasFolhas = 0;
+    prenderCamera(); // tirou o último arquivo com a mesa longe: volta para os 5 m
+  }
+  pintarMesaVazia();
+}
+
+/** Só o tecido, a grade e as réguas, com a câmera de agora; os quadrados andam junto. */
+function pintarMesaVazia() {
+  if (!encaixeCanvasVazio || !encaixeResultado.classList.contains("hidden")) return;
+  encaixeFolhas?.style.setProperty("--camera", `${camera.x}px ${camera.y}px`);
+  atualizarBarrasDaMesa();
   desenharMidiaVazia(encaixeCanvasVazio, {
     larguraTecido: Number(encaixeLarguraInput.value) || 0,
+    comprimento: folhasNaMesa.length ? Infinity : MESA_VAZIA_CM,
+    zoom: zoomDoRisco,
+    camera,
   });
 }
 
@@ -5470,7 +6013,8 @@ function redesenharEncaixe() {
     return;
   }
   vistaDoRisco = desenharEncaixe(encaixeCanvas, ultimoResultado,
-    { escala: null, comLegenda: true, zoom: zoomDoRisco, selecao: selecaoNoRisco, pedidos: visaoDosPedidos(ultimoResultado), janela: true });
+    { escala: null, comLegenda: true, zoom: zoomDoRisco, selecao: selecaoNoRisco, pedidos: visaoDosPedidos(ultimoResultado), camera });
+  atualizarBarrasDaMesa();
 }
 
 // Redesenha ao mudar o tamanho da janela para o encaixe continuar cabendo.
@@ -5480,6 +6024,15 @@ window.addEventListener("resize", () => {
   // A espera é a mesma para os dois: é o mesmo gesto de arrastar a janela.
   redimensionarTimer = setTimeout(redesenharEncaixe, 150);
 });
+// A mesa também pode mudar de tamanho sem a janela mudar (as barras em volta
+// dela aparecem e somem). Durante a busca quem desenha é a prévia dela.
+if (encaixeResultado?.parentElement && typeof ResizeObserver === "function") {
+  const olhoNaMesa = new ResizeObserver(() => {
+    clearTimeout(redimensionarTimer);
+    redimensionarTimer = setTimeout(() => { if (!carregamentoAtivo || tipoDoCarregamento === "arquivos") redesenharEncaixe(); }, 60);
+  });
+  olhoNaMesa.observe(encaixeResultado.parentElement);
+}
 // E ao trocar de tema: o canvas não acompanha o CSS sozinho (ver `coresDaTela`).
 escopo.ouvir(window, "optmize:tema", () => redesenharEncaixe());
 
@@ -5522,33 +6075,119 @@ requestAnimationFrame(redesenharMesaVazia);
 const selecaoNoRisco = new Set();
 let vistaDoRisco = null; // { px, regua, deitado, larguraTecido } do desenho na tela
 
-/*
- * O zoom do risco. 1 é "o que cabe na altura da bancada" — o mesmo ponto de
- * partida do painel web, onde 100% é a vista inteira e não uma escala absoluta.
- *
- * Num rolo de 25 m a vista inteira deixa cada peça com poucos milímetros na
- * tela; é onde se confere o desenho como um todo. Aproximar é o que permite
- * ver se a folga entre duas peças ficou como pedido.
- */
-let zoomDoRisco = 1;
-const ZOOM_MIN = 0.25;
-const ZOOM_MAX = 8;
-const ZOOM_PASSO = 1.3;
-
 const btnZoomMenos = document.getElementById("btn-zoom-menos");
 const btnZoomMais = document.getElementById("btn-zoom-mais");
 const btnZoomAjustar = document.getElementById("btn-zoom-ajustar");
 
 function mostrarZoom() {
-  if (btnZoomAjustar) btnZoomAjustar.textContent = `${Math.round(zoomDoRisco * 100)}%`;
+  const valor = document.getElementById("zoom-valor");
+  if (valor) valor.textContent = `${Math.round(zoomDoRisco * 100)}%`;
 }
 
-function mexerNoZoom(fator) {
+/** Onde o canto do tecido descansa: logo depois das réguas, que são da mesa. */
+function cantoDaMesa() { return { x: REGUA_DA_MESA, y: REGUA_DA_MESA }; }
+
+function riscoNaTela() {
+  return !!ultimoResultado && !encaixeResultado.classList.contains("hidden");
+}
+
+/** Muda o zoom mantendo no lugar o ponto da tela dado (sem ele, o meio da mesa). */
+function mexerNoZoom(fator, ponto) {
+  if (carregamentoAtivo) return;
   const antes = zoomDoRisco;
   zoomDoRisco = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoomDoRisco * fator));
   if (zoomDoRisco === antes) return;
   mostrarZoom();
-  redesenharRisco();
+
+  const lugar = mesaInteira.getBoundingClientRect();
+  const x = ponto ? ponto.x - lugar.left : lugar.width / 2;
+  const y = ponto ? ponto.y - lugar.top : lugar.height / 2;
+  const cresceu = zoomDoRisco / antes;
+  camera = { x: x - (x - camera.x) * cresceu, y: y - (y - camera.y) * cresceu };
+
+  encaixeFolhas?.classList.add("no-zoom"); // os quadrados acompanham na hora, sem deslizar
+  prenderCamera();
+  redesenharEncaixe();
+  requestAnimationFrame(() => encaixeFolhas?.classList.remove("no-zoom"));
+}
+
+/** O zoom de 100% no começo do rolo. Não redesenha. */
+function voltarAVista() {
+  zoomDoRisco = 1;
+  camera = cantoDaMesa();
+  mostrarZoom();
+}
+
+/** O tamanho do conteúdo na tela. */
+function tamanhoDaMesa() {
+  const larguraTecido = Number(encaixeLarguraInput.value) || 0;
+  const noRisco = riscoNaTela();
+  const tecido = noRisco ? ultimoResultado.larguraTecido : larguraTecido;
+  const comprimento = noRisco ? ultimoResultado.consumo : comprimentoDasFolhas || MESA_VAZIA_CM;
+  const px = tecido > 0 ? escalaDaMesa(mesaInteira.clientHeight, tecido) * zoomDoRisco : 1;
+  return { w: comprimento * px, h: tecido * px };
+}
+
+/**
+ * Segura a câmera. Com trabalho na mesa ela anda livre, e um pedaço dele sempre
+ * fica à vista. A mesa vazia para nas pontas dos 5 m, sem sobra depois do fim.
+ * À esquerda nada passa do 0 da régua, nem arrastando nem no zoom (pedido do
+ * dono, 2026-12-28): antes do começo do rolo não há o que ver.
+ */
+function prenderCamera() {
+  const vazia = !riscoNaTela() && !folhasNaMesa.length;
+  const { w, h } = tamanhoDaMesa();
+  const prender = (v, tamanho, vista) => {
+    const [de, ate] = vazia
+      ? [Math.min(REGUA_DA_MESA, vista - tamanho), Math.max(REGUA_DA_MESA, vista - tamanho)]
+      : [Math.min(80, tamanho) - tamanho, vista - 80];
+    return Math.min(ate, Math.max(de, v));
+  };
+  camera = { x: Math.min(REGUA_DA_MESA, prender(camera.x, w, mesaInteira.clientWidth)), y: prender(camera.y, h, mesaInteira.clientHeight) };
+}
+
+let quadroDaCamera = 0;
+function moverCamera(x, y) {
+  if (carregamentoAtivo) return;
+  camera = { x, y };
+  prenderCamera();
+  if (quadroDaCamera) return;
+  quadroDaCamera = requestAnimationFrame(() => {
+    quadroDaCamera = 0;
+    if (riscoNaTela()) redesenharEncaixe(); else pintarMesaVazia();
+  });
+}
+
+/*
+ * AS BARRAS DE ROLAGEM DA MESA. O trilho vai do conteúdo até onde a pessoa já
+ * levou a mesa; com tudo à vista, fica só o trilho.
+ *
+ * Na de baixo, com trabalho na mesa, o tecido continua depois dele: o trilho vai
+ * até onde a câmera chega (`prenderCamera`), e a barra não some ao encostar na
+ * esquerda.
+ */
+function trilhos() {
+  const { w, h } = tamanhoDaMesa();
+  const trilho = (v, tamanho, vista) => {
+    const de = Math.min(0, -v);
+    const total = Math.max(tamanho, -v + vista) - de;
+    return { de, total, vista };
+  };
+  const vazia = !riscoNaTela() && !folhasNaMesa.length;
+  const ateOnde = vazia ? w : w - Math.min(80, w) + mesaInteira.clientWidth;
+  return { x: trilho(camera.x, ateOnde, mesaInteira.clientWidth), y: trilho(camera.y, h, mesaInteira.clientHeight) };
+}
+
+function atualizarBarrasDaMesa() {
+  const t = trilhos();
+  for (const eixo of ["x", "y"]) {
+    const barra = mesaInteira.parentElement.querySelector(`.mesa-barra[data-eixo="${eixo}"]`);
+    if (!barra) continue;
+    const { de, total, vista } = t[eixo];
+    barra.classList.toggle("cheia", total <= vista + 2);
+    barra.style.setProperty("--de", `${((-camera[eixo] - de) / total) * 100}%`);
+    barra.style.setProperty("--tamanho", `${(vista / total) * 100}%`);
+  }
 }
 
 /**
@@ -5575,10 +6214,7 @@ function avisarSemSigla(visao) {
 }
 
 function redesenharRisco() {
-  if (ultimoResultado) {
-    vistaDoRisco = desenharEncaixe(encaixeCanvas, ultimoResultado,
-      { escala: null, comLegenda: true, zoom: zoomDoRisco, selecao: selecaoNoRisco, pedidos: visaoDosPedidos(ultimoResultado), janela: true });
-  }
+  if (riscoNaTela()) redesenharEncaixe();
 }
 
 /*
@@ -5690,43 +6326,104 @@ escopo.ouvir(encaixeCanvas, "pointerdown", (evento) => {
 });
 
 /*
- * Com o rolo deitado, o que se quer da roda do mouse é ANDAR NO ROLO, e o rolo
- * corre para o lado. Sem isto a roda só balança os poucos pixels de sobra na
- * vertical e a impressão é de que a tela travou.
- *
- * Shift continua fazendo o que o navegador faz por padrão, e o gesto de duas
- * dedos do trackpad (que já manda deltaX) passa direto.
+ * A RODA DO MOUSE É O ZOOM (pedido do dono, 2026-12-28), no ponto embaixo do
+ * cursor. Para andar: segurar a roda e arrastar, Shift + roda ou as barras. O
+ * botão esquerdo é só para escolher, comece o arrasto dentro ou fora do tecido.
  */
-escopo.ouvir(encaixeCanvas.parentElement, "wheel", (evento) => {
-  // Ctrl + roda é zoom em todo editor de desenho; aqui também.
-  if (evento.ctrlKey) {
-    mexerNoZoom(evento.deltaY < 0 ? ZOOM_PASSO : 1 / ZOOM_PASSO);
-    evento.preventDefault();
+let zoomPendente = 0; // soma da roda até o próximo quadro
+let pontoDoZoom = null;
+escopo.ouvir(mesaInteira, "wheel", (e) => {
+  if (e.target.closest(".encaixe-carregamento")) return;
+  e.preventDefault();
+  const linha = e.deltaMode === 1 ? 33 : 1;
+  if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+    moverCamera(camera.x - (e.deltaX || e.deltaY) * linha, camera.y - (e.deltaX ? e.deltaY * linha : 0));
     return;
   }
-
-  if (!vistaDoRisco || !vistaDoRisco.deitado) return;
-  if (evento.shiftKey || Math.abs(evento.deltaX) > Math.abs(evento.deltaY)) return;
-
-  const wrap = encaixeCanvas.parentElement;
-  if (wrap.scrollWidth <= wrap.clientWidth) return;
-
-  wrap.scrollLeft += evento.deltaY;
-  evento.preventDefault();
+  if (!zoomPendente) requestAnimationFrame(() => {
+    const fator = Math.exp(-zoomPendente * 0.0018);
+    zoomPendente = 0;
+    mexerNoZoom(fator, pontoDoZoom);
+  });
+  zoomPendente += e.deltaY * linha;
+  pontoDoZoom = { x: e.clientX, y: e.clientY };
 }, { passive: false });
 
-/*
- * A JANELA ANDA COM A ROLAGEM. O canvas do risco tem só o tamanho da parte
- * visível da caixa (ver "A JANELA DO RISCO", em desenhoDoEncaixe.js); rolar é
- * redesenhar essa parte. Um quadro por vez: a rolagem dispara bem mais
- * eventos do que a tela mostra.
- */
-let quadroDaRolagem = 0;
-escopo.ouvir(encaixeCanvas.parentElement, "scroll", () => {
-  if (quadroDaRolagem || !ultimoResultado) return;
-  quadroDaRolagem = requestAnimationFrame(() => {
-    quadroDaRolagem = 0;
-    redesenharRisco();
+/** Segue o mouse até soltar; `andar` recebe o quanto ele andou desde o começo. */
+function seguirArrasto(e, andar, acabou) {
+  const mover = (m) => andar(m.clientX - e.clientX, m.clientY - e.clientY);
+  const soltar = () => {
+    window.removeEventListener("pointermove", mover);
+    window.removeEventListener("pointerup", soltar);
+    window.removeEventListener("pointercancel", soltar);
+    acabou?.();
+  };
+  window.addEventListener("pointermove", mover);
+  window.addEventListener("pointerup", soltar);
+  window.addEventListener("pointercancel", soltar);
+}
+
+escopo.ouvir(mesaInteira, "pointerdown", (e) => {
+  if (e.target.closest(".encaixe-carregamento")) return;
+  if (e.button === 1) {
+    const de = { ...camera };
+    mesaInteira.classList.add("andando");
+    seguirArrasto(e, (dx, dy) => moverCamera(de.x + dx, de.y + dy), () => mesaInteira.classList.remove("andando"));
+  } else if (e.button === 0 && !riscoNaTela() && pecasEncaixe.length) {
+    marcarFolhas(e);
+  }
+});
+
+/** A caixa que escolhe os quadrados que ela encosta; com Ctrl ou Shift, soma aos que já estavam. */
+function marcarFolhas(e) {
+  const antes = e.ctrlKey || e.metaKey || e.shiftKey ? [...escolhidas] : [];
+  const mesa = mesaInteira.getBoundingClientRect();
+  let marca = null;
+  seguirArrasto(e, (dx, dy) => {
+    if (!marca && Math.hypot(dx, dy) < 4) return; // ainda é um clique
+    if (!marca) {
+      marca = document.createElement("div");
+      marca.className = "mesa-marca";
+      mesaInteira.append(marca);
+      mesaArrastada = true;
+    }
+    const caixa = {
+      left: Math.min(e.clientX, e.clientX + dx), right: Math.max(e.clientX, e.clientX + dx),
+      top: Math.min(e.clientY, e.clientY + dy), bottom: Math.max(e.clientY, e.clientY + dy),
+    };
+    Object.assign(marca.style, {
+      left: `${caixa.left - mesa.left}px`, top: `${caixa.top - mesa.top}px`,
+      width: `${caixa.right - caixa.left}px`, height: `${caixa.bottom - caixa.top}px`,
+    });
+    escolhidas.clear();
+    antes.forEach((id) => escolhidas.add(id));
+    folhasNaMesa.forEach((f) => {
+      if (!f.peca) return;
+      const r = f.el.getBoundingClientRect();
+      if (r.left < caixa.right && r.right > caixa.left && r.top < caixa.bottom && r.bottom > caixa.top) escolhidas.add(f.peca.id);
+    });
+    pintarSelecao();
+  }, () => {
+    if (!marca) return;
+    marca.remove();
+    ancoraDaEscolha = [...escolhidas].pop() ?? null;
+    setTimeout(() => { mesaArrastada = false; }); // o clique que vem do soltar não desfaz a escolha
+  });
+}
+// Sem a rolagem automática do navegador no botão do meio.
+escopo.ouvir(mesaInteira, "mousedown", (e) => { if (e.button === 1) e.preventDefault(); });
+
+mesaInteira.parentElement.querySelectorAll(".mesa-barra").forEach((barra) => {
+  escopo.ouvir(barra, "pointerdown", (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const eixo = barra.dataset.eixo;
+    const { total, vista } = trilhos()[eixo];
+    const de = { ...camera };
+    seguirArrasto(e, (dx, dy) => {
+      const andou = (eixo === "x" ? dx : dy) * (total / vista);
+      moverCamera(de.x - (eixo === "x" ? andou : 0), de.y - (eixo === "y" ? andou : 0));
+    });
   });
 });
 
@@ -5734,10 +6431,9 @@ if (btnZoomMenos) escopo.ouvir(btnZoomMenos, "click", () => mexerNoZoom(1 / ZOOM
 if (btnZoomMais) escopo.ouvir(btnZoomMais, "click", () => mexerNoZoom(ZOOM_PASSO));
 if (btnZoomAjustar) {
   escopo.ouvir(btnZoomAjustar, "click", () => {
-    if (zoomDoRisco === 1) return;
-    zoomDoRisco = 1;
-    mostrarZoom();
-    redesenharRisco();
+    if (carregamentoAtivo) return;
+    voltarAVista();
+    redesenharEncaixe();
   });
 }
 
@@ -5778,9 +6474,82 @@ function ajustesAberto() {
   return !modalAjustes.classList.contains("hidden") && !modalAjustes.classList.contains("saindo");
 }
 
+/** A lista como a janela do Risco a desenha: o molde já girado e na medida da linha. */
+const pecasDaJanela = () => pecasEncaixe.map((p, i) => ({
+  ...moldeNaMedida(p), id: p.id, fio: p.giro === "fixa" ? String(Number(p.giroDoSentido) || 0) : "vira", nome: p.molde.nome, tamanho: p.molde.tamanho, qtd: Number(p.qtd) || 0, cor: CORES_PECA[i % CORES_PECA.length],
+}));
+const tamanhosDaLista = () => ordenarTamanhos([...new Set(pecasEncaixe.map((p) => p.molde.tamanho))]);
+
+/** A lista mudou com a janela aberta; sem molde, ou noutra área, ela fecha. */
+function acompanharRisco() {
+  const { aberta, fechar, trocarPecas } = useRisco.getState();
+  if (!aberta) return;
+  if (!emRisco() || aberta.area !== areaAtiva) fechar();
+  else trocarPecas(pecasDaJanela(), tamanhosDaLista());
+}
+
+function abrirRisco() {
+  const enfesto = enfestos.get(areaAtiva);
+  useRisco.getState().abrir({
+    area: areaAtiva,
+    pecas: pecasDaJanela(),
+    tamanhos: tamanhosDaLista(),
+    enfesto: enfesto ? { nome: nomeDoEnfesto(enfesto), camadas: enfesto.camadas } : null,
+    ajustes: {
+      largura: Number(encaixeLarguraInput.value) || 160,
+      espaco: Number(encaixeEspacoInput.value) || 0,
+      espacoY: Number(encaixeEspacoYInput.value) || 0,
+      minutos: Number(document.getElementById("encaixe-tempo").value) || 1,
+    },
+    mudarPeca: (ids, { qtd, nome, tamanho, fio }) => {
+      for (const p of pecasEncaixe) {
+        if (!ids.includes(p.id)) continue;
+        if (qtd) { p.qtd = qtd; p.qtdDoArquivo = false; }
+        if (fio) {
+          p.giro = fio === "vira" ? "180" : "fixa";
+          p.giroProprio = true;
+          p.fio = Number(fio) || 0;
+        }
+        if (nome) p.molde = { ...p.molde, nome };
+        if (tamanho !== undefined) p.molde = { ...p.molde, tamanho: tamanho.toUpperCase() || "único" };
+        p.nome = nomeDoMolde(p.molde);
+      }
+      if (fio) aplicarSentido();
+      renderPecasEncaixe();
+    },
+    montar: (ajustes, plano, tecido) => { void montarDaJanela(ajustes, plano, tecido); },
+  });
+}
+
+async function montarDaJanela(ajustes, plano, tecido) {
+  if (carregamentoAtivo || rodadaMarcada || !emRisco()) return;
+  useRisco.getState().fechar();
+  const escrever = (campo, valor) => { campo.value = valor; campo.dispatchEvent(new Event("input", { bubbles: true })); campo.dispatchEvent(new Event("change", { bubbles: true })); };
+  escrever(encaixeLarguraInput, ajustes.largura);
+  escrever(encaixeEspacoInput, ajustes.espaco);
+  escrever(encaixeEspacoYInput, ajustes.espacoY);
+  // O risco não se divide em bancadas; a da arte volta no fim.
+  const bancada = encaixeComprimentoInput.value;
+  escrever(encaixeComprimentoInput, "");
+  escrever(document.getElementById("encaixe-tempo"), ajustes.minutos);
+  guardarAjustes();
+  aplicarSentido();
+  try {
+    if (plano) await montarEnfestos(plano, tecido);
+    else await optmizar();
+  } finally {
+    escrever(encaixeComprimentoInput, bancada);
+    guardarAjustes();
+  }
+}
+
 function abrirAjustes() {
+  if (emRisco()) { abrirRisco(); return; }
   clearTimeout(saidaDoModalAjustes);
+  encaixeQtdTodas.value = ""; // a de um serviço não passa calada para o outro
   atualizarContagemDosAjustes();
+  tempoDigitadoAgora = false;
+  void recomendarTempo();
   modalAjustes.classList.remove("hidden", "saindo");
   document.body.classList.add("modal-aberto");
   // O foco vai para a largura da mídia, já selecionada: é o campo que muda
@@ -5808,10 +6577,11 @@ function fecharAjustes(devolverFoco) {
    para notar que faltou arte antes de gastar minutos de busca. */
 function atualizarContagemDosAjustes() {
   const arquivos = pecasEncaixe.length;
-  const copias = pecasEncaixe.reduce((soma, p) => soma + (Number(p.qtd) || 0), 0);
+  const copias = copiasDoTrabalho();
   ajustesContagem.textContent =
     `${arquivos} arquivo${arquivos === 1 ? "" : "s"} · ${copias} peça${copias === 1 ? "" : "s"} no encaixe`;
 }
+escopo.ouvir(encaixeQtdTodas, "input", () => { atualizarContagemDosAjustes(); void recomendarTempo(); });
 
 // ==================== O COMPLEMENTO ====================
 /*
@@ -6449,7 +7219,7 @@ escopo.ouvir(btnEncaixar, "click", () => {
   // menos uma peça" é dizer à pessoa o que ela já sabe e deixá-la procurar
   // sozinha onde se faz isso. Optmizar sem nada na mesa só pode significar
   // uma coisa, então abrimos o seletor de arquivo e ela já está no passo
-  // seguinte — o mesmo que o botão Adicionar faria.
+  // seguinte — o mesmo que o botão Trabalho faria.
   if (pecasEncaixe.length === 0) {
     encaixeFilesInput.click();
     return;
@@ -6473,12 +7243,39 @@ escopo.ouvir(btnOptmizarDeNovo, "click", () => {
 // Daqui sai o serviço. Fecha antes de começar: a busca segura a tela por
 // minutos, e um modal parado por cima dela pareceria travamento.
 escopo.ouvir(btnAjustesOptmizar, "click", () => {
+  aplicarQtdEmTodos();
   fecharAjustes();
   guardarAjustes();
   // A peça que entrou depois da escolha do sentido ainda não o tem.
   aplicarSentido();
   optmizar();
 });
+
+/**
+ * O PEDIDO DE CORTE: cores e quantidades viram enfestos, e cada enfesto ganha a
+ * área dele ao lado desta, com o risco montado. Esta fica como está: é dela que
+ * sai o pedido se a pessoa quiser mudar.
+ */
+async function montarEnfestos(plano, tecido) {
+  const base = pecasEncaixe;
+  let feitos = 0;
+  for (const e of plano) {
+    if (!abrirAreaNova(`Enfesto ${feitos + 1}`)) break;
+    enfestos.set(areaAtiva, { numero: feitos + 1, tecido, camadas: e.camadas });
+    pecasEncaixe = base.filter((p) => e.composicao[p.molde.tamanho])
+      .map((p) => ({ ...p, id: proximoIdPeca++, qtd: p.qtd * e.composicao[p.molde.tamanho] }));
+    renderPecasEncaixe();
+    const desta = areaAtiva;
+    await optmizar();
+    // A conferência pode pedir uma segunda rodada, que começa sozinha.
+    while (carregamentoAtivo || rodadaMarcada) await new Promise((pronto) => setTimeout(pronto, 200));
+    if (areaAtiva !== desta || !ultimoResultado) break;
+    feitos++;
+  }
+  if (feitos < plano.length) {
+    mostrarErroEncaixe(`Montei ${feitos} de ${plano.length} enfestos. Os outros ficaram de fora.`, "aviso");
+  }
+}
 
 escopo.ouvir(btnFecharAjustes, "click", () => fecharAjustes(true));
 
@@ -6504,7 +7301,7 @@ window.addEventListener("keydown", (e) => {
  * mais precisou saber que o controle mudou de cara.
  */
 function marcarGiro() {
-  const valor = encaixeGiroTodasSelect.value;
+  const valor = giroPadrao();
   for (const op of giroOpcoes) {
     op.setAttribute("aria-pressed", String(op.dataset.giro === valor));
   }
@@ -6673,7 +7470,7 @@ void lerAjustesGuardados();
 /*
  * Aqui morava a TELA DE COR, em 352 linhas imperativas. Ela foi para o React
  * (`src/telas/Cor.tsx`) e depois saiu do programa, em 2026-09-21 — junto com
- * as de Vetor e Imagem. O aviso de cor do próprio Encaixe (`renderAvisosDeCor`)
+ * as de Vetor e Imagem. O aviso de cor do próprio Encaixe (`seloDeCor`)
  * não dependia dela e ficou.
  *
  * A ponte `adicionarArquivos` continua no objeto de controle lá embaixo: era

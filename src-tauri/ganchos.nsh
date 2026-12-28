@@ -113,6 +113,13 @@
 ; main.rs), então apagar `servidor\` não perde nada: o instalador põe a versão
 ; nova logo em seguida. Roda também no `/UPDATE`, quando o programa já
 ; encerrou o Node antes de abrir o instalador.
+;
+; PRIMEIRO RENOMEIA, SÓ DEPOIS APAGA (2026-12-22). O `RMDir /r` direto apagava
+; o que conseguia e parava no arquivo preso: sobrava meia pasta, a cópia nova
+; falhava em silêncio no `/S`, e o programa não abria mais. O Windows só deixa
+; renomear uma pasta se NENHUM arquivo dela estiver aberto — então o `Rename`
+; é a pergunta "dá para trocar?" feita antes de estragar qualquer coisa. Se a
+; resposta for não, a instalação para e a versão antiga continua inteira.
 !macro NSIS_HOOK_PREINSTALL
   ${GetParameters} $R0
   ClearErrors
@@ -125,21 +132,39 @@
     Sleep 700
   ${EndIf}
   ${If} "$INSTDIR" != ""
-    RMDir /r "$INSTDIR\servidor"
-    ; Algo ainda segurava a pasta (antivírus no meio da varredura, ou o Node
-    ; antigo terminando de sair): espera e tenta de novo, em vez de seguir com
-    ; arquivos presos e falhar na cópia.
-    ${If} ${FileExists} "$INSTDIR\servidor\*.*"
-      !insertmacro OPTMIZE_ENCERRA_O_SERVIDOR
-      Sleep 2000
-      RMDir /r "$INSTDIR\servidor"
-    ${EndIf}
+    RMDir /r "$INSTDIR\servidor.antigo"
+    ${DoWhile} ${FileExists} "$INSTDIR\servidor\*.*"
+      ; Antivírus no meio da varredura ou o Node terminando de sair soltam a
+      ; pasta em segundos: até dez tentativas antes de incomodar alguém.
+      ${For} $R2 1 10
+        ClearErrors
+        Rename "$INSTDIR\servidor" "$INSTDIR\servidor.antigo"
+        ${IfNot} ${Errors}
+          ${ExitFor}
+        ${EndIf}
+        !insertmacro OPTMIZE_ENCERRA_O_SERVIDOR
+        Sleep 1000
+      ${Next}
+      ${If} ${FileExists} "$INSTDIR\servidor\*.*"
+        ${If} ${Silent}
+          ; A atualização pelo programa: reabre a versão que estava, intacta.
+          Exec '"$INSTDIR\optimize.exe"'
+          Abort
+        ${EndIf}
+        MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Outro programa está usando os arquivos do Optmize (costuma ser o antivírus).$\n$\nEspere um minuto e clique em Repetir. Se continuar, cancele, reinicie o computador e instale de novo.$\n$\nCancelando, a versão instalada continua como está." IDRETRY +2
+        Abort
+      ${EndIf}
+    ${Loop}
+    RMDir /r "$INSTDIR\servidor.antigo"
   ${EndIf}
 !macroend
 
 ; Quem desinstala nunca é aberto pelo programa: aqui não há `/UPDATE` a olhar.
 !macro NSIS_HOOK_PREUNINSTALL
   !insertmacro OPTMIZE_ENCERRA_O_PROGRAMA
+  ; Sobra de uma troca de versão em que algo segurou um arquivo: não está na
+  ; lista do desinstalador, e deixaria a pasta do programa para trás.
+  RMDir /r "$INSTDIR\servidor.antigo"
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL

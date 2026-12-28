@@ -753,34 +753,25 @@
  * todo o resto da tela. Uma cor só, do mesmo token que acende o item do menu,
  * é o que faz o botão pertencer ao programa.
  *
- * A ALTURA É FIXA em 50px, e não deixada por conta do `padding`: é o único
- * botão da tela, e ele tem de ter a mesma presença dos dois campos acima dele
- * — que somam 48px cada. Deixar a altura ao texto faria "Entrando…" e "Entrar"
+ * A ALTURA É FIXA, e não deixada por conta do `padding`: deixar ao texto faria "Entrando…" e "Entrar"
  * darem botões de tamanhos diferentes no meio do clique.
  */
 .botao-entrar {
   display: flex;
-  min-height: 50px;
+  min-height: 44px;
   align-items: center;
   justify-content: center;
   border: 0;
   /* O mesmo canto dos campos da folha (`.porta-campo`). */
-  border-radius: 6px;
+  border-radius: 14px;
   background: var(--accent);
   color: var(--accent-ink);
   font-weight: 600;
   letter-spacing: -.01em;
-  /* Uma sombra curta e escura, não um halo colorido: o botão apoia na
-     superfície em vez de flutuar acesa sobre ela. */
-  /* O fio claro no topo é o que dá ao botão a borda de uma peça, e não de
-     um retângulo pintado. */
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), 0 8px 20px -12px rgba(0, 0, 0, .85);
-  transition: background-color .15s ease, transform .15s ease, box-shadow .2s ease;
+  transition: background-color .15s ease, transform .12s ease;
 }
 
 .botao-entrar:hover:not(:disabled) {
-  transform: translateY(-1px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .26), 0 12px 24px -14px color-mix(in srgb, var(--accent) 80%, transparent);
   background: var(--accent-bright);
 }
 
@@ -878,142 +869,66 @@ html.leve *::after {
 }
 
 /*
- * O BRILHO ATRÁS DA MARCA, na porta: um halo que respira, em LARANJA (sai de
- * `--accent`). Sem ele a porta parece congelada enquanto a pessoa digita a
- * senha; o movimento diz "está vivo, e é aqui".
- */
-@keyframes porta-pulsa {
-  0%, 100% { opacity: .30; transform: scale(1); }
-  50%      { opacity: .70; transform: scale(1.15); }
-}
-.porta-pulsa { animation: porta-pulsa 2.8s ease-in-out infinite; }
-
-/* O rolo de moldes (`telas/RoloDeMoldes3D.tsx`) entra subindo, como o cartão. */
-.rolo-de-moldes-3d { animation: entrada-sobe .8s cubic-bezier(.22, 1, .36, 1) .1s both; }
-
-/*
- * O rolo ocupa a coluna inteira, por baixo dos textos, e não é cortado seco
- * por borda nenhuma: duas máscaras somadas o apagam devagar.
- *
- *   - na vertical, ele nasce sob a marca, fica inteiro no meio e cai para um
- *     quinto na faixa do título e das vantagens — o texto por cima continua
- *     sendo o que se lê;
- *   - na horizontal, some antes da divisa com o cartão.
- */
-.rolo-de-moldes-3d {
-  --rolo-vertical: linear-gradient(to bottom, transparent 0%, #000 20%, #000 50%, rgba(0, 0, 0, .22) 72%, rgba(0, 0, 0, .14) 100%);
-  --rolo-horizontal: linear-gradient(to right, #000 68%, transparent 100%);
-  -webkit-mask-image: var(--rolo-vertical), var(--rolo-horizontal);
-  -webkit-mask-composite: source-in;
-  mask-image: var(--rolo-vertical), var(--rolo-horizontal);
-  mask-composite: intersect;
-}
-
-/*
  * ===========================================================================
- * A FOLHA — o cartão da porta como a folha que acabou de sair da impressora
+ * A PORTA — fundo liso e um cartão
  * ===========================================================================
  *
- * Três coisas fazem a folha, e nenhuma é enfeite genérico de cartão:
- *
- *   as MARCAS DE CORTE, por fora dos quatro cantos, que dizem onde a folha
- *   será refilada;
- *
- *   a TIRA DE CONFERÊNCIA descendo pela margem esquerda — ciano, magenta,
- *   amarelo, preto e três cinzas —, a mesma que a gráfica imprime na beira do
- *   papel para conferir a cor. São as ÚNICAS cores escritas à mão nesta
- *   folha, e de propósito: tinta de processo não muda com a marca;
- *
- *   a SUPERFÍCIE CHAPADA, sem vidro nem desfoque, com um canto vivo.
- *
- * Por baixo, a mesa: a grade de centímetros de uma base de corte, quase
- * apagada.
+ * Grafite, um risco de molde apagado e um cartão redondo. Os cinzas
+ * são os do TheoryRip (`theory-rip/ui/src/style.css`), e valem SÓ AQUI: os
+ * tokens são redeclarados na `.porta`, e o programa por dentro não muda. O
+ * laranja continua sendo o da marca.
  */
-.porta-mesa {
-  background-color: var(--bg);
-  background-image:
-    linear-gradient(color-mix(in srgb, var(--text) 4%, transparent) 1px, transparent 1px),
-    linear-gradient(90deg, color-mix(in srgb, var(--text) 4%, transparent) 1px, transparent 1px);
-  background-size: 38px 38px;
-  background-position: center;
+.porta {
+  --bg: #1d1f22;
+  --card-bg: #25282c;
+  --card-bg-soft: #2b2e33;
+  --surface-hover: #383c42;
+  --border: #454a51;
+  --border-soft: #383c42;
+  --text: #eef0f2;
+  --text-dim: #b0b6be;
+  --text-faint: #99a0a9;
+  /* Os utilitários do Tailwind leem estes, calculados na raiz: redeclarados também. */
+  --color-fundo: var(--bg);
+  --color-painel: var(--card-bg);
+  --color-painel-suave: var(--card-bg-soft);
+  --color-linha: var(--border);
+  --color-linha-suave: var(--border-soft);
+  --color-tinta: var(--text);
+  --color-tinta-fraca: var(--text-dim);
+  --color-tinta-apagada: var(--text-faint);
+  background: var(--bg);
+  color: var(--text);
 }
 
+/* O risco da camiseta no fundo (`telas/RiscoDeMoldes.tsx`). */
+.porta-risco { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.porta-risco svg { position: absolute; overflow: visible; }
+.porta-risco polygon {
+  fill: none;
+  stroke: var(--text-faint);
+  stroke-width: 1.2;
+  stroke-opacity: .2;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  animation: porta-risco 1.1s ease-out both;
+}
+/* O tamanho de fora leva a cor da marca. */
+.porta-risco polygon:last-child { stroke: var(--accent); stroke-opacity: .42; }
+@keyframes porta-risco { from { opacity: 0; transform: scale(.985); } }
+@media (prefers-reduced-motion: reduce) { .porta-risco polygon { animation: none; } }
+
+/* O login tem três campos e a tela toda para ele: tudo 25% maior. */
+.porta-cartao.grande { zoom: 1.25; }
+
+/* O cartão: canto redondo e um fio em volta. */
 .porta-folha {
-  position: relative;
+  overflow: hidden;
   background: var(--card-bg);
-  border-radius: 3px 3px 3px 3px;
-  box-shadow:
-    0 1px 0 color-mix(in srgb, var(--text) 7%, transparent) inset,
-    0 40px 60px -30px rgba(0, 0, 0, .9),
-    0 0 0 1px color-mix(in srgb, var(--text) 6%, transparent);
+  border-radius: 22px;
+  box-shadow: 0 0 0 1px var(--border), 0 16px 40px -10px rgba(0, 0, 0, .35);
 }
-
-.porta-folha-pe {
-  border-top: 1px dashed color-mix(in srgb, var(--text) 12%, transparent);
-}
-
-/* As marcas de corte: dois traços em L, 14px FORA de cada canto. */
-.porta-corte {
-  position: absolute;
-  width: 14px;
-  height: 14px;
-  pointer-events: none;
-  border-color: color-mix(in srgb, var(--text) 32%, transparent);
-  border-style: solid;
-  border-width: 0;
-}
-.porta-corte-1 { top: -20px; left: -20px; border-right-width: 1px; border-bottom-width: 1px; }
-.porta-corte-2 { top: -20px; right: -20px; border-left-width: 1px; border-bottom-width: 1px; }
-.porta-corte-3 { bottom: -20px; left: -20px; border-right-width: 1px; border-top-width: 1px; }
-.porta-corte-4 { bottom: -20px; right: -20px; border-left-width: 1px; border-top-width: 1px; }
-
-/* A tira de conferência de cor, na margem esquerda. */
-.porta-tira {
-  position: absolute;
-  top: 36px;
-  left: 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.porta-tira i {
-  display: block;
-  width: 10px;
-  height: 18px;
-  border-radius: 1px;
-}
-.porta-tira i:nth-child(1) { background: #00a0e3; }
-.porta-tira i:nth-child(2) { background: #e6007e; }
-.porta-tira i:nth-child(3) { background: #ffed00; }
-.porta-tira i:nth-child(4) { background: #1d1d1b; box-shadow: 0 0 0 1px rgba(255, 255, 255, .14); }
-.porta-tira i:nth-child(5) { background: #8a8a8a; height: 10px; }
-.porta-tira i:nth-child(6) { background: #5a5a5a; height: 10px; }
-.porta-tira i:nth-child(7) { background: #333; height: 10px; }
-
-/*
- * A ÚNICA ANIMAÇÃO DA FOLHA: ao abrir a porta, a tira é "impressa" de cima
- * para baixo, uma cor de cada vez — o gesto da cabeça de impressão passando.
- */
-@keyframes porta-tira-imprime {
-  from { opacity: 0; transform: scaleY(0); }
-  to   { opacity: 1; transform: none; }
-}
-.porta-tira i {
-  transform-origin: top;
-  animation: porta-tira-imprime .28s cubic-bezier(.22, 1, .36, 1) both;
-}
-.porta-tira i:nth-child(1) { animation-delay: .35s; }
-.porta-tira i:nth-child(2) { animation-delay: .42s; }
-.porta-tira i:nth-child(3) { animation-delay: .49s; }
-.porta-tira i:nth-child(4) { animation-delay: .56s; }
-.porta-tira i:nth-child(5) { animation-delay: .63s; }
-.porta-tira i:nth-child(6) { animation-delay: .68s; }
-.porta-tira i:nth-child(7) { animation-delay: .73s; }
-
-/* Numa janela estreita a folha encosta na beira e as marcas sairiam dela. */
-@media (max-width: 560px) {
-  .porta-corte { display: none; }
-}
+.porta-folha-pe { border-top: 1px solid var(--border); }
 
 /* ── O campo da folha ──────────────────────────────────────────────────── */
 
@@ -1024,7 +939,7 @@ html.leve *::after {
   gap: 2px;
   padding: 10px 14px 8px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 14px;
   background: color-mix(in srgb, var(--bg) 70%, var(--card-bg));
   cursor: text;
   transition: border-color .15s ease, box-shadow .2s ease, background-color .15s ease;
@@ -1056,6 +971,23 @@ html.leve *::after {
 }
 .porta-campo-entrada::placeholder { color: color-mix(in srgb, var(--text-faint) 55%, transparent); }
 
+.porta-campo.com-icone { padding-left: 44px; }
+.porta-campo-icone {
+  position: absolute;
+  top: 50%;
+  left: 15px;
+  width: 17px;
+  height: 17px;
+  color: var(--text-faint);
+  transform: translateY(-50%);
+  transition: color .15s ease;
+  pointer-events: none;
+}
+.porta-campo:focus-within .porta-campo-icone { color: var(--accent-bright); }
+
+.botao-entrar-icone { transition: transform .18s ease; }
+.botao-entrar:hover:not(:disabled) .botao-entrar-icone { transform: translateX(3px); }
+
 /* O preenchimento automático do Windows pinta o fundo; aqui ele não pinta. */
 .porta-campo-entrada:-webkit-autofill {
   -webkit-text-fill-color: var(--text);
@@ -1063,110 +995,399 @@ html.leve *::after {
   transition: background-color 99999s ease 0s;
 }
 
-.botao-entrar-seta { transition: transform .25s cubic-bezier(.22, 1, .36, 1); }
-.botao-entrar:hover:not(:disabled) .botao-entrar-seta:not(.gira) { transform: translateX(2px); }
 
 /*
- * O ACABAMENTO DO BOTÃO: um brilho que cai de cima (o papel sob a luz da
- * mesa) e a seta numa pastilha escura à direita, que é o que o olho procura.
+ * ===========================================================================
+ * O MENU DO PROGRAMA — a linha do alto (ver `src/casca/Menu.tsx`)
+ * ===========================================================================
  */
-.botao-entrar {
-  position: relative;
-  min-height: 52px;
-  background-image: linear-gradient(180deg, rgba(255, 255, 255, .16) 0%, rgba(255, 255, 255, 0) 55%);
-  font-weight: 500;
-}
-/* O `background:` dos estados lá em cima apagaria o brilho; aqui ele volta. */
-.botao-entrar:hover:not(:disabled),
-.botao-entrar:active:not(:disabled),
-.botao-entrar:disabled {
-  background-image: linear-gradient(180deg, rgba(255, 255, 255, .16) 0%, rgba(255, 255, 255, 0) 55%);
-}
-.botao-entrar-pastilha {
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--accent-ink) 88%, transparent);
-  color: var(--accent-bright);
-  transition: background-color .2s ease, transform .25s cubic-bezier(.22, 1, .36, 1);
-}
-.botao-entrar:hover:not(:disabled) .botao-entrar-pastilha {
-  background: var(--accent-ink);
-  transform: translateX(-2px);
-}
 
-/* O botão de cadastrar, embaixo: o mesmo tamanho, sem disputar com o Entrar. */
-.botao-cadastrar {
+/* A altura fica na raiz para o aviso do canto (`alerta.css`) nascer abaixo dela. */
+:root:not(.na-janela):has(.abas-do-programa) { --abas-do-programa: 46px; }
+/* No programa, o menu mora na barra da janela, que cresce para caber nele. */
+:root.na-janela:has(.abas-do-programa) { --barra-da-janela: 38px; }
+
+.abas-do-programa {
   display: flex;
-  min-height: 46px;
-  width: 100%;
+  flex: none;
   align-items: center;
-  justify-content: center;
-  gap: 8px;
-  border: 1px solid var(--accent-line);
-  border-radius: 6px;
-  background: var(--accent-soft);
-  color: var(--accent-bright);
-  font-size: 14px;
-  transition: border-color .15s ease, background-color .15s ease;
+  gap: 12px;
+  height: 46px;
+  padding: 0 10px;
+  background: var(--sidebar-bg);
+  border-bottom: 1px solid var(--border-hairline);
 }
-.botao-cadastrar:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
-}
-.botao-cadastrar:focus-visible {
-  outline: 2px solid var(--accent-bright);
-  outline-offset: 2px;
-}
+.barra-da-janela-menu { flex: 1; min-width: 0; }
+.barra-da-janela-menu .abas-do-programa { height: 100%; padding-left: 14px; border-bottom: 0; }
+/* O traço entre o nome e o menu (pedido do dono, 2026-12-28). */
+.barra-da-janela-menu:not(:empty)::before { content: ""; float: left; width: 1px; height: 16px; margin: 11px 0 0 14px; background: var(--border); }
+/* Com uma janela aberta por cima do programa, o menu espera, como o resto. */
+body.modal-aberto .barra-da-janela-menu,
+html:has(#raiz [aria-modal="true"]:not(.hidden, .hidden *)) .barra-da-janela-menu { opacity: .4; pointer-events: none; }
 
-@media (prefers-reduced-motion: reduce) {
-  .rolo-de-moldes-3d { animation: none; }
-  /* Parado, e não ausente: o brilho também assenta a marca no fundo. */
-  .porta-pulsa { animation: none; opacity: .45; }
-  .porta-tira i { animation: none; }
+.abas-lista {
+  position: relative;
+  display: flex;
+  align-self: stretch;
+  min-width: 0;
+  gap: 20px;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
-
-/*
- * ===========================================================================
- * O MENU LATERAL — o desenho do Flow (ver `src/casca/Menu.tsx`)
- * ===========================================================================
- */
-
-/* O fundo: a cor da barra, um brilho da marca no alto e a malha de pontos,
-   apagando para baixo para não pesar atrás da lista. */
-.menu-fundo {
-  background-color: var(--sidebar-bg);
-  background-image:
-    radial-gradient(ellipse 70% 180px at 50% 0%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 70%);
+/* Só o nome; a aberta leva um traço embaixo, na beira da barra. */
+.aba {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-dim);
+  font-size: 13px;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color .18s ease;
 }
-.menu-fundo::before {
+.aba::after {
   content: "";
   position: absolute;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  background-image: radial-gradient(color-mix(in srgb, var(--text) 9%, transparent) 1px, transparent 1.2px);
-  background-size: 18px 18px;
-  -webkit-mask-image: linear-gradient(to bottom, black, transparent 70%);
-  mask-image: linear-gradient(to bottom, black, transparent 70%);
+  inset: auto 0 0;
+  height: 2px;
+  background: var(--accent);
+  opacity: 0;
+  transform: scaleX(.4);
+  transform-origin: 0 0;
+}
+.aba:hover, .aba.aberta { color: var(--text); }
+.aba.aberta::after { opacity: 1; transform: none; }
+.aba.trancada:not(.aberta) { opacity: .55; }
+.aba-icone { width: 13px; height: 13px; flex: none; }
+
+/* CAMPO DE ESCOLHA: o mesmo desenho para lista, botão e número. A lista aberta
+   também é do programa onde o motor da janela deixa (`base-select`). */
+.seletor-campo {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+  height: 38px;
+  margin: 0;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  color: var(--text);
+  font: 13.5px/1.2 var(--font-body);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color .16s ease, border-color .16s ease;
+}
+.seletor-campo:hover:enabled, label.seletor-campo:hover, select.seletor-campo:open { background: color-mix(in srgb, var(--text) 14%, transparent); }
+.seletor-campo:disabled { opacity: .45; cursor: default; }
+.seletor-campo:focus-visible, .seletor-campo:focus-within:is(label, span) { outline: 2px solid var(--accent-bright); outline-offset: 1px; }
+input.seletor-campo { width: 100%; cursor: text; }
+select.seletor-campo { padding-right: 10px; text-overflow: ellipsis; }
+select.seletor-campo :is(option, optgroup) { background: var(--card-bg); color: var(--text); }
+@supports (appearance: base-select) {
+  select.seletor-campo, select.seletor-campo::picker(select) { appearance: base-select; }
+  select.seletor-campo { justify-content: space-between; overflow: hidden; }
+  select.seletor-campo::picker-icon {
+    content: "";
+    flex: none;
+    width: 7px;
+    height: 7px;
+    margin: 0 3px 3px auto;
+    border: solid var(--text-dim);
+    border-width: 0 1.5px 1.5px 0;
+    rotate: 45deg;
+    transition: rotate .18s ease;
+  }
+  select.seletor-campo:open::picker-icon { rotate: 225deg; margin-bottom: -3px; }
+  select.seletor-campo::picker(select) {
+    min-width: anchor-size(width);
+    max-height: 340px;
+    margin: 4px 0;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: var(--card-bg);
+    box-shadow: 0 16px 40px rgb(0 0 0 / .35);
+    scrollbar-width: thin;
+  }
+  select.seletor-campo option {
+    min-height: 0;
+    padding: 9px 14px;
+    border-radius: 0;
+    background: transparent;
+    color: var(--text-dim);
+    font-size: 13.5px;
+  }
+  select.seletor-campo option:is(:hover, :focus-visible) { outline: 0; background: var(--surface-hover); color: var(--text); }
+  select.seletor-campo option:checked { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text); }
+  select.seletor-campo option::checkmark { order: 1; margin-left: auto; padding-left: 14px; font-size: 12px; }
+  select.seletor-campo optgroup { background: transparent; color: var(--text-faint); font-size: 12px; font-weight: 400; }
 }
 
-/* O fio de luz na borda direita: separa o menu do conteúdo com a cor da marca. */
-.menu-fio {
-  background: linear-gradient(to bottom,
-    color-mix(in srgb, var(--accent) 55%, transparent),
-    color-mix(in srgb, var(--accent) 12%, transparent) 45%,
-    transparent);
-}
+/* O padrão de trabalho fica no meio do vazio entre as abas e as ações: o nome em
+   cima, a lista e o "…" embaixo. Tudo cabe nos 38px da barra da janela. */
+.padrao-de-trabalho { display: flex; flex: 0 1 250px; flex-direction: column; gap: 1px; min-width: 150px; margin: 0 auto; }
+.padrao-rotulo { color: var(--text-dim); font: 600 9.5px/10px var(--font-body); letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
+.padrao-linha { display: flex; gap: 6px; min-width: 0; }
+.padrao-linha > select { flex: 1; }
+.padrao-de-trabalho .seletor-campo { height: 24px; padding: 0 12px; border: 0; border-radius: 6px; font-size: 12.5px; }
+.padrao-de-trabalho select.seletor-campo { padding-right: 8px; }
+.padrao-de-trabalho .padrao-mais { flex: none; padding: 0 10px; }
 
-/* O traço do título do grupo, que apaga para a direita. */
-.menu-traco {
-  background: linear-gradient(to right, color-mix(in srgb, var(--text) 12%, transparent), transparent);
+/* A janela do padrão: deitada, sem véu atrás, com as etapas lado a lado. */
+.padrao-janela {
+  position: fixed;
+  z-index: 85;
+  /* O programa todo já começa embaixo da barra: 100% é a altura que sobrou. */
+  top: calc((100% - min(var(--alta), 100% - 24px)) / 2);
+  left: calc((100% - min(var(--larga), 100% - 24px)) / 2);
+  display: flex;
+  flex-direction: column;
+  width: min(var(--larga), 100% - 24px);
+  height: min(var(--alta), 100% - 24px);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card-bg);
+  box-shadow: 0 24px 60px -8px rgb(0 0 0 / .5);
+  color: var(--text);
+  font: 13.5px/1.4 var(--font-body);
+  animation: padrao-abre .18s ease-out;
+  --anda: .26s cubic-bezier(.2, .8, .2, 1);
+  transition: top var(--anda), left var(--anda), width var(--anda), height var(--anda), translate var(--anda), border-radius var(--anda);
 }
+@keyframes padrao-abre { from { opacity: 0; transform: translateY(8px) scale(.98); } }
+.padrao-janela > header { display: flex; flex: none; align-items: center; justify-content: space-between; height: 42px; padding-left: 20px; cursor: move; touch-action: none; user-select: none; }
+.padrao-janela h2 { margin: 0; font: 600 14px/1 var(--font-body); }
+/* Na mão, ela segue o mouse sem atraso. */
+.padrao-janela[data-na-mao] { transition: none; }
+.padrao-janela.maximizada { top: 0; left: 0; width: 100%; height: 100%; border-color: transparent; border-radius: 0; }
+.padrao-janela.maximizada > header { cursor: default; }
+/* Minimizada fica só o título; o que estava preenchido continua lá. */
+.padrao-janela.minimizada { width: 330px; height: 44px; }
+.padrao-janela > :not(header) { transition: visibility 0s, opacity .18s ease; }
+.padrao-janela.minimizada > :not(header) { visibility: hidden; opacity: 0; transition: visibility 0s .2s, opacity .18s ease; }
+@media (prefers-reduced-motion: reduce) { .padrao-janela, .padrao-janela * { animation: none !important; transition: none !important; } }
+.padrao-topo { display: flex; flex: none; align-items: flex-end; gap: 8px; padding: 4px 20px 16px; }
+.padrao-topo .padrao-campo { flex: 0 1 270px; }
+.padrao-janela > footer { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--border-hairline); }
+.padrao-janela > footer > span { flex: 1; min-width: 0; }
+.padrao-janela > footer > button { justify-content: center; min-width: 128px; }
+.seletor-campo.principal { background: var(--accent); color: var(--accent-ink, #fff); }
+.seletor-campo.principal:hover:enabled { background: var(--accent-bright); }
+.padrao-abas-altas { display: flex; flex: none; align-items: flex-end; gap: 4px; height: 66px; padding: 0 16px; background: color-mix(in srgb, var(--text) 5%, transparent); box-shadow: inset 0 -1px var(--border); }
+.padrao-abas-altas button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 92px;
+  height: 58px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 6px 6px 0 0;
+  background: none;
+  color: var(--text-dim);
+  font: 12px/1 var(--font-body);
+  cursor: pointer;
+}
+.padrao-abas-altas button:hover { color: var(--text); }
+.padrao-abas-altas button[aria-selected="true"] { border-color: var(--border); background: var(--card-bg); box-shadow: inset 0 2px var(--accent); color: var(--text); font-weight: 600; }
+.padrao-abas-altas button[aria-selected="true"] svg { color: var(--accent); }
+.padrao-janela [role="tab"]:focus-visible { outline: 2px solid var(--accent-bright); outline-offset: -3px; }
+.padrao-corpo { display: grid; flex: 1; grid-template-columns: repeat(3, minmax(0, 1fr)); min-height: 0; padding: 20px 0; overflow-y: auto; }
+.padrao-corpo > p { grid-column: 1 / -1; padding: 0 20px; }
+.padrao-etapa { display: flex; flex-direction: column; gap: 14px; min-width: 0; padding: 0 20px; border-left: 1px solid var(--border-hairline); }
+.padrao-etapa:first-child { border-left: 0; }
+.padrao-etapa.larga { grid-column: span 2; }
+.padrao-etapa > .seletor-campo { width: 100%; }
+.padrao-etapa > .padrao-puxar { width: fit-content; }
+.padrao-etapa h3 { display: flex; gap: 12px; margin: 0; font: 600 14.5px/1.3 var(--font-body); }
+.padrao-etapa h3 span { color: var(--text-faint); font-weight: 400; }
+.padrao-abas { display: flex; flex-wrap: wrap; gap: 4px; }
+.padrao-abas button { padding: 8px 14px; border: 0; border-radius: 9px; background: transparent; color: var(--text-dim); font: 13px/1.2 var(--font-body); cursor: pointer; }
+.padrao-abas button:hover { color: var(--text); }
+.padrao-abas button[aria-checked="true"] { background: color-mix(in srgb, var(--text) 11%, transparent); color: var(--text); }
+.padrao-abas button:focus-visible { outline: 2px solid var(--accent-bright); outline-offset: -2px; }
+.padrao-campo { display: flex; flex-direction: column; gap: 6px; min-width: 0; color: var(--text-dim); font-size: 12.5px; }
+.padrao-campo > .seletor-campo { width: 100%; }
+.padrao-dica { margin: 0; color: var(--text-dim); font-size: 12.5px; }
+.padrao-marca { display: flex; align-items: center; gap: 10px; width: fit-content; color: var(--text); cursor: pointer; }
+.padrao-marca input { width: 17px; height: 17px; margin: 0; accent-color: var(--accent); }
+.padrao-puxar { position: relative; }
+.padrao-puxar input { position: absolute; inset: 0; opacity: 0; font-size: 0; cursor: pointer; }
+.padrao-numero { cursor: text; color: var(--text-dim); }
+.padrao-numero input { flex: 1; width: 100%; min-width: 0; padding: 0; border: 0; outline: 0; background: none; color: var(--text); font: inherit; font-variant-numeric: tabular-nums; appearance: textfield; }
+.padrao-numero input::-webkit-inner-spin-button { display: none; }
+.padrao-numero input::placeholder { color: var(--text-faint); }
+/* A JANELA DO RISCO: o pedido à esquerda, o corte simulado à direita. */
+.risco-corpo { display: grid; flex: 1; grid-template-columns: minmax(0, 480px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); min-height: 0; border-top: 1px solid var(--border-hairline); }
+/* Tudo cabe sem rolar. Só com muita peça ou muita cor é que a tabela delas rola, por dentro. */
+.risco-pedido { display: flex; flex-direction: column; gap: 18px; min-height: 0; padding: 16px 0; overflow: hidden; }
+.risco-pedido .padrao-etapa { flex: none; gap: 10px; border-left: 0; }
+.risco-pedido .padrao-etapa:has(.risco-grade) { flex: 0 1 auto; min-height: 96px; }
+.risco-todas { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; color: var(--text-dim); font-size: 12.5px; }
+.risco-todas .seletor-campo { width: 92px; height: 32px; text-align: center; }
+.risco-todas label { display: flex; align-items: center; gap: 10px; }
+.risco-todas .seletor-campo { width: 76px; }
+.risco-nome-do-tecido { padding: 0 20px; }
+.risco-nome-do-tecido .seletor-campo { flex: 1; width: auto; text-align: left; }
+/* A seta à vista; por cima, o seletor de verdade, transparente. */
+.risco-fio { position: relative; display: grid; place-items: center; height: 28px; border-radius: 4px; }
+.risco-fio b { color: var(--text); font: 500 15px/1 var(--font-body); }
+.risco-fio select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.risco-fio select option { background: var(--card-bg); color: var(--text); }
+.risco-fio:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
+.risco-fio:has(select:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.risco-todas .risco-fio:has(option[disabled]) b { font-size: 12.5px; }
+.risco-todas .risco-fio { min-width: 60px; height: 32px; border-radius: 9px; background: color-mix(in srgb, var(--text) 8%, transparent); }
+.risco-tecido .seletor-campo { gap: 4px; padding: 0 10px; }
+.risco-tecido .padrao-campo > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* As cores e os tamanhos, como uma planilha: a célula é o próprio campo. */
+.risco-grade { min-height: 0; overflow: auto; scrollbar-width: thin; border: 1px solid var(--border); border-radius: 6px; }
+.risco-grade table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.risco-grade :is(th, td) { height: 28px; padding: 0; border: 0; border-bottom: 1px solid var(--border); font-weight: 400; text-align: center; }
+.risco-grade :is(th, td) + :is(th, td) { border-left: 1px solid var(--border); }
+.risco-grade th { position: sticky; z-index: 1; top: 0; height: 26px; min-width: 44px; background: var(--card-bg-soft); color: var(--text-dim); font-size: 12px; }
+.risco-grade :is(th, td):first-child { width: 40%; min-width: 110px; text-align: left; }
+.risco-grade th:first-child { padding-left: 10px; }
+.risco-grade td input { display: block; width: 100%; height: 28px; margin: 0; padding: 0 6px; border: 0; background: transparent; color: inherit; font: inherit; text-align: inherit; }
+.risco-grade td input::placeholder { color: var(--text-faint); }
+.risco-grade td:first-child input { padding-left: 10px; }
+.risco-grade td input:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
+.risco-grade .risco-total { background: var(--card-bg-soft); font-variant-numeric: tabular-nums; }
+.risco-tirar { width: 32px; }
+.risco-tirar button { width: 100%; height: 28px; padding: 0; border: 0; background: transparent; color: var(--text-faint); cursor: pointer; }
+.risco-tirar button:hover { color: var(--danger); }
+.risco-grade .risco-nome { display: flex; align-items: center; }
+.risco-grade .risco-nome input[type="color"] { flex: none; width: 18px; min-width: 18px; height: 18px; margin-left: 9px; padding: 0; border: 0; border-radius: 4px; background: none; cursor: pointer; }
+.risco-grade .risco-nome input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+.risco-grade .risco-nome input[type="color"]::-webkit-color-swatch { border: 1px solid color-mix(in srgb, var(--text) 30%, transparent); border-radius: 4px; }
+.risco-pecas td:first-child { padding-left: 8px; }
+.risco-pecas .risco-nome svg { flex: none; width: 20px; height: 20px; }
+/* Com muitas, a lista vira duas tabelas lado a lado. */
+.risco-pecas.duas { display: grid; grid-template-columns: 1fr 1fr; align-items: start; }
+.risco-pecas.duas table + table { border-left: 1px solid var(--border); }
+.risco-pecas.duas table { table-layout: fixed; }
+.risco-pecas.duas th { min-width: 0; }
+.risco-pecas.duas :is(th, td):first-child { width: auto; min-width: 0; }
+.risco-pecas.duas :is(th, td):nth-child(2) { width: 46px; }
+.risco-pecas.duas :is(th, td):nth-child(3) { width: 32px; }
+.risco-pecas.duas :is(th, td):nth-child(4) { width: 38px; }
+.risco-pecas.duas td:nth-child(2) input, .risco-pecas.duas td:nth-child(4) input { padding: 0 2px; }
+.risco-pecas th { padding: 0 2px; }
+.risco-pecas th:first-child { padding-left: 8px; }
+.risco-mais { display: block; width: 100%; height: 28px; padding: 0 10px; border: 0; background: transparent; color: var(--text-dim); font-size: 12px; text-align: left; cursor: pointer; }
+.risco-mais:hover { background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--text); }
+.risco-simula { display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; padding: 16px 20px; border-left: 1px solid var(--border-hairline); --painel: color-mix(in srgb, var(--text) 3%, var(--card-bg)); background: var(--painel); }
+.risco-simula h3 { margin: 0; font: 600 14.5px/1.3 var(--font-body); }
+/* Os enfestos, como as abas das áreas: a faixa é a do título da janela, e a aba acesa
+   continua no painel da mesa, sem linha no meio. */
+.risco-abas { display: flex; flex: none; height: 36px; margin: -16px -20px 0; padding: 0 8px; overflow-x: auto; background: var(--card-bg); scrollbar-width: none; }
+.risco-abas button { position: relative; flex: 0 1 132px; min-width: 84px; padding: 0 14px; border: 0; border-radius: 9px 9px 0 0; background: none; color: var(--text-dim); font: 12.5px/1 var(--font-body); text-align: left; cursor: pointer; }
+.risco-abas button:hover { background: var(--painel); color: var(--text); }
+.risco-abas button[aria-checked="true"] { background: var(--painel); color: var(--text); }
+.risco-abas button[aria-checked="true"]::before, .risco-abas button[aria-checked="true"]::after { content: ""; position: absolute; bottom: 0; width: 8px; height: 8px; }
+.risco-abas button[aria-checked="true"]::before { right: 100%; background: radial-gradient(circle at 0 0, transparent 7.5px, var(--painel) 8px); }
+.risco-abas button[aria-checked="true"]::after { left: 100%; background: radial-gradient(circle at 100% 0, transparent 7.5px, var(--painel) 8px); }
+.risco-abas button:not([aria-checked="true"]) + button:not([aria-checked="true"]) { box-shadow: inset 1px 0 var(--border-hairline); }
+.risco-abas button:focus-visible { outline: 2px solid var(--accent-bright); outline-offset: -4px; }
+.risco-tecido { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 10px; }
+.risco-mesa { position: relative; flex: 1; min-height: 0; overflow: hidden; border-radius: 6px; }
+.risco-mesa canvas { position: absolute; inset: 0; width: 100%; height: calc(100% - 12px); color: var(--card-bg-soft); touch-action: none; }
+.risco-mesa > p { position: absolute; inset: 26px 0 0 26px; display: grid; place-content: center; margin: 0; padding: 24px; color: var(--text-dim); text-align: center; pointer-events: none; }
+.risco-mesa .mesa-barra { position: absolute; inset: auto 0 0; height: 12px; }
+.risco-mesa[data-calculando] canvas { opacity: .55; transition: opacity .2s; }
+.risco-folhas { display: grid; flex: none; gap: 2px; max-height: 118px; overflow-y: auto; margin: 0; padding: 0; list-style: none; font-size: 12.5px; }
+.risco-folhas button { display: grid; grid-template-columns: 14px 96px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; padding: 5px 8px; border: 0; border-radius: 6px; background: none; color: var(--text-dim); font: inherit; text-align: left; cursor: pointer; }
+.risco-folhas button:hover { background: var(--surface-hover); }
+.risco-folhas button[aria-checked="true"] { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+.risco-folhas button > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.risco-cor { display: block; width: 14px; height: 14px; border-radius: 4px; background: var(--folha); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 30%, transparent); }
+.risco-pilha { display: flex; gap: 2px; height: 12px; overflow: hidden; }
+.risco-pilha i { flex: 0 1 8px; border-radius: 1px; background: var(--folha, var(--text-dim)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 22%, transparent); }
+.risco-numeros { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 0; color: var(--text-dim); font-size: 12.5px; }
+.risco-numeros b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+[data-tinta="cyan"] { --tinta: #0aa5d8; }
+[data-tinta="magenta"] { --tinta: #d9308a; }
+[data-tinta="yellow"] { --tinta: #d9b400; }
+[data-tinta="black"] { --tinta: #7a7d84; }
+[data-tinta="white"] { --tinta: #b8bcc4; }
+[data-tinta="varnish"] { --tinta: #8f7bd8; }
+.padrao-tinta { display: grid; grid-template-columns: 60px 1fr 88px; align-items: center; gap: 12px; color: var(--text); }
+.padrao-tinta input[type="range"] { width: 100%; height: 6px; margin: 0; border-radius: 3px; appearance: none; background: linear-gradient(90deg, var(--tinta) var(--cheio), color-mix(in srgb, var(--text) 13%, transparent) 0); cursor: pointer; }
+.padrao-tinta input[type="range"]::-webkit-slider-thumb { width: 16px; height: 16px; border: 3px solid var(--tinta); border-radius: 50%; appearance: none; background: var(--card-bg); }
+.padrao-tinta input[type="range"]:focus-visible { outline: 2px solid var(--accent-bright); outline-offset: 4px; }
+.padrao-curva { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.padrao-curva-meio { align-items: start; display: grid; grid-template-columns: minmax(0, 1fr) 236px; gap: 18px; width: 100%; }
+.padrao-curva svg { width: 100%; transition: max-height .26s cubic-bezier(.2, .8, .2, 1); max-height: max(180px, min(100vh, 640px) - 410px); touch-action: none; user-select: none; }
+.padrao-curva path { fill: none; }
+.padrao-curva .grade { stroke: var(--border-hairline); }
+.padrao-curva .maquina { stroke: var(--text-faint); stroke-dasharray: 5 4; }
+.padrao-curva .curva { stroke: var(--tinta); stroke-width: 2.5; }
+.padrao-curva circle { fill: var(--tinta); stroke: var(--card-bg); stroke-width: 2; cursor: ns-resize; }
+.maximizada .padrao-curva svg { max-height: max(180px, 100vh - 440px); }
+.padrao-pontos { display: grid; grid-auto-flow: column; grid-template-rows: repeat(5, auto); gap: 6px 12px; }
+.padrao-pontos > div { display: grid; grid-template-columns: 34px 1fr; align-items: center; gap: 4px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.padrao-pontos .seletor-campo { height: 32px; padding: 0 9px; gap: 3px; }
 
-/* O item aberto: a pílula cheia na cor da marca, com um brilho que cai da
+/* Ao lado do Exportar: a máquina e a pasta do RIP. */
+.saida-do-rip { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 10px; }
+.saida-do-rip .seletor-campo { height: 32px; padding: 0 14px; font-size: 13px; }
+.saida-do-rip select { width: 260px; }
+.saida-do-rip button { max-width: 180px; }
+.saida-do-rip button span { overflow: hidden; text-overflow: ellipsis; }
+.saida-recado { max-width: 240px; overflow: hidden; color: var(--danger); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 1240px) { .saida-do-rip select { width: 130px; } .saida-do-rip button { max-width: 120px; } }
+
+/* Encostados um no outro e nas beiras da barra, como os botões da janela (pedido do dono, 2026-12-28). */
+.abas-acoes { display: flex; flex: none; margin-left: auto; align-items: center; align-self: stretch; gap: 0; }
+.aba-acao {
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+  width: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-faint);
+  cursor: pointer;
+  transition: background-color .18s ease, color .18s ease;
+}
+.aba-acao:hover { background: var(--surface-hover); color: var(--text); }
+.aba-acao.aberta { color: var(--accent); }
+.aba-acao.sair:hover { background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger); }
+.abas-conta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: 6px;
+  padding-left: 10px;
+  border-left: 1px solid var(--border-hairline);
+}
+.abas-conta-nome {
+  max-width: 160px;
+  overflow: hidden;
+  color: var(--text-dim);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* `inset`: a lista rola para o lado, e um anel por fora seria cortado. */
+.aba:focus-visible, .aba-acao:focus-visible { outline: 2px solid var(--accent-bright); outline-offset: -2px; }
+
+/* Faltando lugar: sai o nome da empresa e as abas se juntam. */
+@media (max-width: 1340px) { .abas-conta-nome { display: none; } }
+@media (max-width: 1100px) { .abas-lista { gap: 14px; } }
+
+/* A seção aberta em Configurações: a pílula cheia na cor da marca, com um brilho que cai da
    esquerda e a sombra colorida embaixo. */
 .menu-item-aberto {
   background-color: var(--accent);
@@ -1174,11 +1395,6 @@ html.leve *::after {
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, .18),
     0 8px 24px -10px color-mix(in srgb, var(--accent) 75%, transparent);
-}
-
-.menu-item:focus-visible {
-  outline: 2px solid var(--accent-bright);
-  outline-offset: 2px;
 }
 
 /* O avatar redondo, num degradê da marca. */
@@ -1202,36 +1418,6 @@ html.leve *::after {
 }
 ::view-transition-old(root) { z-index: 1; }
 ::view-transition-new(root) { z-index: 2; }
-
-/* A tira de conferência de cor na barra lateral, sempre: o Optmize é da
-   gráfica. As cores são as de processo, como na `.porta-tira`: não mudam
-   com o tema. */
-.menu-tira {
-  position: relative;
-  display: flex;
-  gap: 3px;
-  height: 4px;
-}
-.menu-tira i { display: block; flex: 3; border-radius: 1px; }
-.menu-tira i:nth-child(1) { background: #00a0e3; }
-.menu-tira i:nth-child(2) { background: #e6007e; }
-.menu-tira i:nth-child(3) { background: #ffed00; }
-.menu-tira i:nth-child(4) { background: #1d1d1b; }
-.menu-tira i:nth-child(5) { background: #8a8a8a; flex: 1; }
-.menu-tira i:nth-child(6) { background: #5a5a5a; flex: 1; }
-.menu-tira i:nth-child(7) { background: #333; flex: 1; }
-
-/*
- * A BARRA QUE RECOLHE (ver `src/casca/Menu.tsx`). Recolhida, os rótulos
- * apagam enquanto a barra os corta; aberta, eles voltam e a barra ganha a
- * sombra de quem está por cima da tela.
- */
-.menu-some { transition: opacity 0.18s ease; white-space: nowrap; }
-.menu-recolhida .menu-some { opacity: 0; pointer-events: none; }
-.menu-expandida { box-shadow: 18px 0 40px -18px rgba(0, 0, 0, 0.45); }
-@media (max-width: 800px) {
-  .menu-expandida { box-shadow: none; }
-}
 
 /*
  * O COMPONENTE MODAL (`src/casca/Modal.tsx`): o mesmo desenho dos modais da
@@ -1257,15 +1443,6 @@ html.leve *::after {
   min-height: 46px;
 }
 
-/* A logo da barra no tema claro: numa caixa escura, para o laranja da marca
-   destacar como no escuro (numa caixa branca com anel azul ela sumia). */
-:root[data-tema="claro"] .menu-logo {
-  background: #1b1916;
-  --tw-ring-color: transparent;
-  box-shadow: 0 8px 20px -10px rgba(27, 25, 22, 0.55);
-}
-:root[data-tema="claro"] .menu-logo-brilho { opacity: 0; }
-
 /*
  * ===========================================================================
  * A BARRA DA JANELA (só no programa instalado — ver `src/casca/BarraDaJanela.tsx`)
@@ -1274,8 +1451,8 @@ html.leve *::after {
  * A janela nasce sem a barra do Windows. Esta faixa fina no topo arrasta,
  * maximiza com dois cliques e tem os três botões. O programa inteiro desce
  * para baixo dela: a raiz vira um quadro fixo abaixo da faixa, e o
- * `transform` faz os elementos `fixed` de dentro (a barra lateral, os
- * modais) se medirem por esse quadro, e não pela janela inteira.
+ * `transform` faz os elementos `fixed` de dentro (os modais, os
+ * painéis) se medirem por esse quadro, e não pela janela inteira.
  */
 :root { --barra-da-janela: 34px; }
 
@@ -1287,13 +1464,26 @@ html.leve *::after {
 }
 .barra-da-janela {
   display: flex;
-  justify-content: flex-end;
+  justify-content: space-between;
   height: 100%;
   background: var(--sidebar-bg);
   border-bottom: 1px solid var(--border-hairline);
   user-select: none;
   -webkit-user-select: none;
 }
+/* A marca, à esquerda, como na barra do TheoryRip. */
+.barra-da-janela-marca {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 12px;
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 13px;
+}
+.barra-da-janela-marca img { width: 18px; height: 18px; border-radius: 4px; }
+/* Na porta, a barra acompanha o grafite dela. */
+html:has(.porta) .barra-da-janela { background: #2b2e33; border-bottom-color: #454a51; }
 .barra-da-janela-botoes { display: flex; height: 100%; }
 .barra-da-janela-botao {
   display: grid;
@@ -1435,4 +1625,27 @@ html.na-janela #raiz .h-screen { height: 100%; }
   .post-sobra {
     animation: none;
   }
+}
+
+/* A comemoração da economia (src/telas/ComemoracaoDaEconomia.tsx): a caixa
+   entra com um pulinho e o número cresce do zero. Sem movimento para quem
+   pediu menos movimento. */
+@keyframes comemoracao-caixa-entra {
+  from { opacity: 0; transform: translateY(16px) scale(0.92); }
+  60% { opacity: 1; transform: translateY(-4px) scale(1.02); }
+  to { transform: none; }
+}
+@keyframes comemoracao-numero-entra {
+  from { opacity: 0; transform: scale(0.4); }
+  70% { transform: scale(1.12); }
+  to { opacity: 1; transform: none; }
+}
+.comemoracao-caixa { animation: comemoracao-caixa-entra 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.comemoracao-numero {
+  display: inline-block;
+  color: var(--accent);
+  animation: comemoracao-numero-entra 0.6s 0.2s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .comemoracao-caixa, .comemoracao-numero { animation: none; }
 }

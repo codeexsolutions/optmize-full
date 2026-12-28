@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Optmize · Desenvolvimento</title>
+<style>
+  /* O fundo da janela de fora; o programa fica por cima, a 40 px do topo e 20 px dos lados (dev.cjs). */
+  html, body { height: 100%; margin: 0; overflow: hidden; user-select: none; cursor: default; }
+  body { background: #2a2f37 radial-gradient(#3b424d 1px, transparent 1px) 0 0 / 14px 14px; font: 600 13px/40px "Segoe UI", sans-serif; color: #f4b740; }
+  header { height: 40px; padding: 0 20px; background: #2a2f37; }
+  .janela { position: fixed; inset: 40px 20px 20px; border-radius: 8px; box-shadow: 0 0 0 1px #11141a, 0 6px 16px rgb(0 0 0 / .45); }
+</style>
+</head>
+<body>
+<header>Desenvolvimento</header>
+<div class="janela"></div>
+</body>
+</html>

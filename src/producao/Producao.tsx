@@ -3,6 +3,7 @@ import { ProvedorDaLigacao, type Ligacao } from "./ligacao";
 import type { NomeDeTela } from "../rotas";
 import "./producao.css";
 import { useErroEmAlerta } from "../casca/Alerta";
+import { ComemoracaoDaEconomia } from "../telas/ComemoracaoDaEconomia";
 
 /**
  * As telas que o controlador imperativo ainda desenha.
@@ -205,5 +206,7 @@ export function Producao({ pagina, irPara, children }: {
       </div>
     )}
     {children}
+    {/* Monta a cada vez que se entra no Encaixe; ela mesma decide se há marco novo. */}
+    {pagina === "encaixe" && <ComemoracaoDaEconomia />}
   </ProvedorDaLigacao>;
 }

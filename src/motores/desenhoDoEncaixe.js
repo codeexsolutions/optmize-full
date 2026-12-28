@@ -347,6 +347,10 @@ function abrirJanela(canvas, pai, larguraTotal, alturaTotal) {
   Object.assign(canvas.style, {
     position: "sticky", left: "0px", top: "0px", justifySelf: "start", alignSelf: "start",
   });
+  // Encolhido antes de medir: o canvas do desenho anterior, maior que a caixa,
+  // segurava uma barra de rolagem que não vai existir e roubava 10 px da medida.
+  canvas.style.width = "1px";
+  canvas.style.height = "1px";
   const larguraVista = Math.max(1, Math.min(larguraTotal, Math.floor(pai.clientWidth - padE - padD)));
   const alturaVista = Math.max(1, Math.min(alturaTotal, Math.floor(pai.clientHeight - padC - padB)));
   // O tamanho entra ANTES da medida: perto do fim do rolo o `sticky` para
@@ -405,7 +409,9 @@ function coresDaTela() {
   const ler = (token) => { sonda.style.color = `var(${token})`; return getComputedStyle(sonda).color; };
   const cores = {
     fundo: ler("--bg"),
-    tecido: ler("--card-bg"),
+    // Um tom fora do cartão: mais claro no tema escuro, mais escuro no claro.
+    tecido: misturar(ler("--card-bg"), ler("--text"), 0.07),
+    fora: misturar(ler("--card-bg"), ler("--text"), 0.02),
     linha: ler("--border"),
     texto: ler("--text-faint"),
     tinta: ler("--text"),
@@ -415,10 +421,147 @@ function coresDaTela() {
   return cores;
 }
 
+/** A cor `a` puxada para `b`, na parte dada (0 a 1). */
+function misturar(a, b, parte) {
+  const [x, y] = [a, b].map((cor) => (cor.match(/[\d.]+/g) || []).slice(0, 3).map(Number));
+  if (x.length < 3 || y.length < 3) return a;
+  return `rgb(${x.map((v, i) => Math.round(v + (y[i] - v) * parte)).join(", ")})`;
+}
+
 /** A mesma cor com outra opacidade: `rgb(1, 2, 3)` vira `rgba(1, 2, 3, a)`. */
 function comAlfa(cor, alfa) {
   const m = cor.match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/);
   return m ? `rgba(${m[1]}, ${m[2]}, ${m[3]}, ${alfa})` : cor;
+}
+
+/*
+ * ===========================================================================
+ * AS RÉGUAS DA MESA (2026-12-27)
+ * ===========================================================================
+ *
+ * O tecido encosta nas beiradas da mesa, sem folga em volta, e a medida fica em
+ * duas réguas coladas nas beiras dele: a de cima é o comprimento do rolo, a da
+ * esquerda é a largura do tecido. Elas são da MESA, e não da tela: quem arrasta
+ * a mesa leva as réguas junto (pedido do dono, 2026-12-28). São canvas próprios,
+ * por cima dela (`.mesa-com-regua`, em telas/Encaixe.tsx), e quem desenha a mesa
+ * — vazia, rascunho ou risco pronto — manda a escala e o canto para elas.
+ *
+ * O PNG e o PDF não passam por aqui: lá a régua continua dentro do desenho.
+ */
+/** A espessura das réguas, em px. É também onde o canto do tecido descansa. */
+export const REGUA_DA_MESA = 26;
+const PASSOS_DA_REGUA = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
+/** Canvas da régua -> o que está desenhado nele, para não repintar igual. */
+const reguasProntas = new WeakMap();
+
+/**
+ * Uma régua. `inicio` é o pixel do desenho que está no começo dela, e `fimCm`
+ * é onde a medida acaba (a largura do tecido; o comprimento não acaba).
+ */
+function desenharRegua(canvas, { deitada, px, inicio, fimCm, tema }) {
+  const largura = canvas.clientWidth;
+  const altura = canvas.clientHeight;
+  if (!largura || !altura) return;
+  const dpr = window.devicePixelRatio || 1;
+  const papel = getComputedStyle(canvas).color;
+  const chave = [largura, altura, dpr, px, inicio, fimCm, papel, tema.texto, tema.linha].join("|");
+  if (reguasProntas.get(canvas) === chave) return;
+  reguasProntas.set(canvas, chave);
+
+  canvas.width = Math.round(largura * dpr);
+  canvas.height = Math.round(altura * dpr);
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  riscarRegua(ctx, { largura, altura, deitada, px, inicio, fimCm, papel, tema });
+}
+
+/** O desenho da régua, do canto (0, 0): a faixa vai só até onde a medida acaba. */
+function riscarRegua(ctx, { largura, altura, deitada, px, inicio, fimCm, papel, tema }) {
+  const comeco = Math.max(0, -inicio);
+  const fim = Math.min(deitada ? largura : altura, fimCm * px - inicio);
+  if (fim <= comeco) return;
+  ctx.fillStyle = papel;
+  if (deitada) ctx.fillRect(comeco, 0, fim - comeco, altura);
+  else ctx.fillRect(0, comeco, largura, fim - comeco);
+  ctx.font = '9.5px "Inter Variable", "Inter", "Segoe UI", sans-serif';
+  ctx.lineWidth = 1;
+
+  const comprida = deitada ? largura : altura;
+  const grossa = deitada ? altura : largura;
+  // O menor passo que não encosta: número a cada 56 px, traço a cada 5 px.
+  const passoDoNumero = PASSOS_DA_REGUA.find((n) => n >= 5 && n * px >= 56) || 5000;
+  const passoDoTraco = PASSOS_DA_REGUA.find((n) => n * px >= 5 && passoDoNumero % n === 0) || passoDoNumero;
+  const de = Math.max(0, Math.floor(inicio / px / passoDoTraco));
+  const ate = Math.min(fimCm, (inicio + comprida) / px);
+
+  for (let i = de; i * passoDoTraco <= ate + 1e-6; i++) {
+    const cm = i * passoDoTraco;
+    const onde = Math.min(Math.round(cm * px - inicio), comprida - 1) + 0.5;
+    const comNumero = cm % passoDoNumero === 0;
+    const meio = !comNumero && passoDoNumero % 2 === 0 && cm % (passoDoNumero / 2) === 0;
+    const traco = comNumero ? 9 : meio ? 7 : 4;
+    ctx.strokeStyle = comNumero ? comAlfa(tema.texto, 0.55) : comAlfa(tema.texto, 0.4);
+    ctx.beginPath();
+    if (deitada) { ctx.moveTo(onde, grossa - traco); ctx.lineTo(onde, grossa); }
+    else { ctx.moveTo(grossa - traco, onde); ctx.lineTo(grossa, onde); }
+    ctx.stroke();
+    if (!comNumero) continue;
+
+    // O metro cheio sai na cor da marca: é o que o olho procura no rolo.
+    const metro = deitada && cm > 0 && cm % 100 === 0;
+    ctx.fillStyle = metro ? tema.acento : tema.texto;
+    const texto = `${cm} cm`;
+    if (deitada) {
+      ctx.textBaseline = "top";
+      ctx.fillText(texto, onde + 3.5, 4);
+    } else {
+      // De pé, lido de baixo para cima: a régua fica estreita como a de cima.
+      const comprimento = ctx.measureText(texto).width;
+      if (onde + comprimento + 4 > comprida) continue;
+      ctx.save();
+      ctx.translate(4, onde + 3.5 + comprimento);
+      ctx.rotate(-Math.PI / 2);
+      ctx.textBaseline = "top";
+      ctx.fillText(texto, 0, 0);
+      ctx.restore();
+    }
+  }
+}
+
+/** As duas réguas da mesa em que `canvas` está. Sem elas na tela, não faz nada. */
+function desenharReguas(canvas, { px, x = -REGUA_DA_MESA, y = -REGUA_DA_MESA, larguraTecido, comprimento = Infinity, tema }) {
+  const mesa = canvas.closest ? canvas.closest(".mesa-com-regua") : null;
+  if (!mesa) return;
+  const deCima = mesa.querySelector(".mesa-regua-comprimento");
+  const doLado = mesa.querySelector(".mesa-regua-largura");
+  // A de cima desce e sobe com a mesa, a do lado vai e volta: ficam sempre na beira.
+  mesa.style.setProperty("--mesa-x", `${-x - REGUA_DA_MESA}px`);
+  mesa.style.setProperty("--mesa-y", `${-y - REGUA_DA_MESA}px`);
+  if (deCima) desenharRegua(deCima, { deitada: true, px, inicio: x, fimCm: comprimento, tema });
+  if (doLado) desenharRegua(doLado, { deitada: false, px, inicio: y, fimCm: larguraTecido, tema });
+}
+
+/** O espaço de dentro da caixa, contando o que uma barra de rolagem ocuparia. */
+function medidaDaCaixa(pai) {
+  const e = getComputedStyle(pai);
+  const soma = (...lados) => lados.reduce((t, l) => t + (parseFloat(e[l]) || 0), 0);
+  return {
+    largura: pai.offsetWidth - soma("paddingLeft", "paddingRight", "borderLeftWidth", "borderRightWidth"),
+    altura: pai.offsetHeight - soma("paddingTop", "paddingBottom", "borderTopWidth", "borderBottomWidth"),
+  };
+}
+
+let barraMedida = null;
+/** A espessura da barra de rolagem do programa, medida uma vez. */
+function espessuraDaBarra() {
+  if (barraMedida === null) {
+    const sonda = document.createElement("div");
+    sonda.style.cssText = "position:absolute;visibility:hidden;width:60px;height:60px;overflow:scroll";
+    document.body.append(sonda);
+    barraMedida = sonda.offsetWidth - sonda.clientWidth;
+    sonda.remove();
+  }
+  return barraMedida;
 }
 
 export function desenharEncaixe(canvas, r, {
@@ -434,30 +577,46 @@ export function desenharEncaixe(canvas, r, {
    * RISCO", acima). Só vale para a tela: com `escala` o arquivo sai inteiro.
    */
   janela = false,
+  /**
+   * Onde o canto do rolo está na tela, em px: o canvas é a caixa inteira e a
+   * mesa anda livre, para qualquer lado (ver `camera`, no controlador).
+   */
+  camera = null,
 } = {}) {
-  const REGUA = 34; // faixa com as marcas de metro
   const pai = canvas.parentElement;
 
   // Deitado é o padrão da tela; o que tem escala fixa (PNG, PDF) sai em pé.
   const deitar = deitado === undefined ? !escala : deitado;
+  // A faixa com as marcas de metro. Deitado na tela ela não existe: a medida
+  // está nas réguas de fora (ver "AS RÉGUAS DA MESA").
+  const reguaDeFora = deitar && !escala;
+  const REGUA = reguaDeFora ? 0 : 34;
 
-  // clientWidth/Height já descontam a barra de rolagem, mas incluem o padding
-  // do contêiner (10px de cada lado) — sem descontar sobraria rolagem à toa.
-  // Em pé, quem limita é a largura da caixa; deitado, é a altura dela.
-  const disponivel = deitar
-    ? (pai ? pai.clientHeight - 22 : 500)
-    : (pai ? pai.clientWidth - 22 : 900);
-  // O zoom multiplica a escala que caberia na tela: 100% é exatamente o que
-  // cabe, e daí para cima o rolo cresce e a caixa rola.
-  const cabendo = (disponivel - REGUA) / r.larguraTecido;
-  const px = escala || Math.max(0.6, cabendo * zoom);
-
+  /*
+   * O TAMANHO DO DESENHO. O zoom multiplica a escala que caberia na tela: 100%
+   * é exatamente o que cabe, e daí para cima o rolo cresce e a caixa rola.
+   * Em pé, quem limita é a largura da caixa; deitado, é a altura dela.
+   *
+   * As barras de rolagem entram na conta ANTES de aparecer: o rolo mais comprido
+   * que a caixa vai ter a barra de baixo, e é o que sobra acima dela que o
+   * tecido ocupa. Medir a caixa depois faria uma barra chamar a outra.
+   */
+  const caixa = pai && !escala ? medidaDaCaixa(pai) : { largura: 900, altura: 500 };
+  const barra = pai && !escala ? espessuraDaBarra() : 0;
+  const escalaPara = (disponivel) => Math.max(0.6, ((disponivel - REGUA) / r.larguraTecido) * zoom);
+  let px = escala || escalaPara(deitar ? caixa.altura - (camera ? REGUA_DA_MESA : 0) : caixa.largura);
   /*
    * Deitado na tela, o canvas vai até o fim da caixa mesmo quando o risco é
    * mais curto: a grade continua depois do corte, sumindo, como na mesa vazia.
    * As coordenadas não mudam — o comprimento sempre começa na esquerda.
    */
-  const caixaDeComprido = deitar && !escala && pai ? pai.clientWidth - 22 : 0;
+  let caixaDeComprido = 0;
+  if (reguaDeFora && !camera) {
+    const rolaDeLado = r.consumo * px > caixa.largura;
+    const altura = caixa.altura - (rolaDeLado ? barra : 0);
+    if (rolaDeLado) px = escalaPara(altura);
+    caixaDeComprido = caixa.largura - (Math.round(r.larguraTecido * px) > altura ? barra : 0);
+  }
   const larguraCanvas = deitar
     ? Math.max(Math.round(r.consumo * px), caixaDeComprido)
     : Math.round(r.larguraTecido * px) + REGUA;
@@ -466,12 +625,17 @@ export function desenharEncaixe(canvas, r, {
     : Math.round(r.consumo * px);
   // A parte do risco que este canvas mostra: o risco inteiro, ou só a janela
   // visível da caixa (ver "A JANELA DO RISCO", acima).
-  const comJanela = Boolean(janela && !escala && pai);
+  const comJanela = Boolean((janela || camera) && !escala && pai);
   let jx = 0;
   let jy = 0;
   let larguraVista = larguraCanvas;
   let alturaVista = alturaCanvas;
-  if (comJanela) {
+  if (comJanela && camera) {
+    jx = -camera.x;
+    jy = -camera.y;
+    larguraVista = Math.max(1, caixa.largura);
+    alturaVista = Math.max(1, caixa.altura);
+  } else if (comJanela) {
     ({ jx, jy, larguraVista, alturaVista } = abrirJanela(canvas, pai, larguraCanvas, alturaCanvas));
   } else if (pai && pai.dataset && pai.dataset.janelaDoRisco) {
     soltarJanela(canvas, pai);
@@ -537,7 +701,15 @@ export function desenharEncaixe(canvas, r, {
    * tecido é só a borda (mais abaixo), e por trás das peças aparece a mesa da
    * tela.
    */
-  ctx.clearRect(0, 0, larguraCanvas, alturaCanvas);
+  ctx.clearRect(jx, jy, larguraVista, alturaVista);
+  // Na tela, a mesma mesa com grade da mesa vazia, por baixo das peças (pedido
+  // do dono, 2026-10-27). No arquivo (`escala`) o fundo continua transparente.
+  if (camera && tema) {
+    ctx.save();
+    ctx.translate(jx, jy);
+    pintarMesa(ctx, { largura: larguraVista, altura: alturaVista, px, larguraTecido: r.larguraTecido, tema, camera });
+    ctx.restore();
+  }
 
   /*
    * Daqui até o `restore` o desenho acontece no sentido DE PÉ — largura do
@@ -552,69 +724,6 @@ export function desenharEncaixe(canvas, r, {
   if (deitar) {
     ctx.translate(0, REGUA + r.larguraTecido * px);
     ctx.rotate(-Math.PI / 2);
-  }
-
-  /*
-   * A MESA COM GRADE, POR BAIXO DAS PEÇAS (pedido do dono, 2026-10-27).
-   *
-   * O canvas sem fundo deixava aparecer o preto da caixa por trás do risco, e
-   * o grid da mesa vazia sumia no instante em que o encaixe ficava pronto. Aqui
-   * vão a mesma superfície e a mesma grade da mesa vazia (`pintarMidia`) — 5 e
-   * 10 cm, no acento do tema —, só que inteiras e sem o degradê: o rolo pronto
-   * tem fim, e a borda dele é a informação. Só na tela: no arquivo (`escala`)
-   * o fundo continua transparente.
-   */
-  if (tema) {
-    const larguraDoTecido = r.larguraTecido * px;
-    const comprimento = r.consumo * px;
-    // Até onde a mesa vai na tela: o risco, ou a caixa inteira se ela for maior.
-    const mesa = deitar ? Math.max(comprimento, larguraCanvas) : comprimento;
-    // Cheia até o corte, e daí sumindo até o fim da caixa.
-    const sumindo = (cor) => {
-      if (mesa <= comprimento + 1) return cor;
-      const g = ctx.createLinearGradient(0, 0, 0, mesa);
-      g.addColorStop(0, cor);
-      g.addColorStop(comprimento / mesa, cor);
-      g.addColorStop(1, comAlfa(cor, 0));
-      return g;
-    };
-    ctx.fillStyle = sumindo(tema.tecido);
-    ctx.fillRect(REGUA, 0, larguraDoTecido, mesa);
-    const malha = (espacamento, comeco, alfa) => {
-      ctx.strokeStyle = sumindo(comAlfa(tema.acento, alfa));
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      for (let x = comeco; x < larguraDoTecido; x += espacamento) {
-        const ex = Math.round(REGUA + x) + 0.5;
-        ctx.moveTo(ex, 0);
-        ctx.lineTo(ex, mesa);
-      }
-      // Só as linhas da janela: num rolo de 300 m a malha de 5 cm são 6 mil
-      // linhas, e a rolagem redesenha a cada quadro.
-      const inicioY = comeco + Math.max(0, Math.floor((visivel.y0 - comeco) / espacamento)) * espacamento;
-      const fimY = Math.min(mesa, visivel.y1);
-      for (let y = inicioY; y < fimY; y += espacamento) {
-        const ey = Math.round(y) + 0.5;
-        ctx.moveTo(REGUA, ey);
-        ctx.lineTo(REGUA + larguraDoTecido, ey);
-      }
-      ctx.stroke();
-    };
-    // Abaixo de uns 3 px as linhas de 5 cm encostam e viram um chapado.
-    if (5 * px > 3) malha(10 * px, 5 * px, 0.06);
-    malha(10 * px, 0, 0.13);
-    // O CORTE: onde o rolo deste encaixe acaba. Depois dele a mesa é só referência.
-    if (mesa > comprimento + 1) {
-      ctx.save();
-      ctx.strokeStyle = comAlfa(tema.acento, 0.7);
-      ctx.lineWidth = 1.5;
-      ctx.setLineDash([6, 4]);
-      ctx.beginPath();
-      ctx.moveTo(REGUA, Math.round(comprimento) + 0.5);
-      ctx.lineTo(REGUA + larguraDoTecido, Math.round(comprimento) + 0.5);
-      ctx.stroke();
-      ctx.restore();
-    }
   }
 
   // Régua do rolo em pé. Deitado, ela é desenhada depois, fora do giro, para o
@@ -694,9 +803,9 @@ export function desenharEncaixe(canvas, r, {
 
   // A linha de corte entre bancadas. Vai por cima das peças de propósito: ela
   // não cruza nenhuma, e é ela que a pessoa procura no desenho para saber onde
-  // o rolo se separa.
+  // o rolo se separa. Só no PNG e no PDF: na tela saiu, a pedido do dono (2026-12-28).
   const faixasDeBancada = bancadasDoResultado(r);
-  if (faixasDeBancada.length > 1) {
+  if (escala && faixasDeBancada.length > 1) {
     ctx.save();
     ctx.strokeStyle = "#ff531f";
     ctx.lineWidth = 2;
@@ -733,9 +842,11 @@ export function desenharEncaixe(canvas, r, {
 
   ctx.restore(); // fim do giro: daqui para baixo é o sentido da leitura
 
+  if (reguaDeFora) desenharReguas(canvas, { px, x: jx, y: jy, larguraTecido: r.larguraTecido, tema });
+
   if (deitar) {
     /*
-     * A régua deitada, na faixa de baixo. O comprimento agora corre para a
+     * A régua deitada, na faixa de baixo — só no arquivo; na tela ela é de fora. O comprimento agora corre para a
      * direita, então a marca de metro é vertical e o número fica embaixo dela.
      */
     const baseDaRegua = alturaCanvas - REGUA;
@@ -743,7 +854,7 @@ export function desenharEncaixe(canvas, r, {
     ctx.fillStyle = cor.numero;
     ctx.font = "10px system-ui, sans-serif";
     ctx.lineWidth = 1;
-    for (let cm = cmVisiveis.de; cm <= cmVisiveis.ate; cm += 10) {
+    for (let cm = cmVisiveis.de; REGUA && cm <= cmVisiveis.ate; cm += 10) {
       const x = Math.round(cm * px) + 0.5;
       const metro = cm % 100 === 0;
       ctx.beginPath();
@@ -881,30 +992,25 @@ export function desenharSigla(ctx, marca, REGUA, px, corpoMinimo = 0) {
  * opaco sob ele daria um retângulo acabando no nada — o corte reto que se quer
  * evitar.
  */
-export function desenharMidiaVazia(canvas, { larguraTecido } = {}) {
-  const REGUA = 34;
+/** Quantos px tem 1 cm na mesa, para o tecido ocupar a altura dela. */
+export const escalaDaMesa = (altura, larguraTecido) => Math.max(0.6, (altura - REGUA_DA_MESA) / larguraTecido);
+
+/**
+ * A mesa sem encaixe: tecido, grade e réguas, com o canto do rolo em `camera`.
+ * `comprimento` é onde o tecido acaba, em cm; sem ele, não acaba.
+ */
+export function desenharMidiaVazia(canvas, { larguraTecido, comprimento = Infinity, zoom = 1, camera = { x: REGUA_DA_MESA, y: REGUA_DA_MESA } } = {}) {
   const pai = canvas.parentElement;
-
-  // Os mesmos 22px de padding que o `desenharEncaixe` desconta — ver lá.
-  const larguraDisponivel = pai ? pai.clientWidth - 22 : 900;
-  const alturaDisponivel = pai ? pai.clientHeight - 22 : 500;
-
-  const ctx = canvas.getContext("2d");
+  const largura = pai ? pai.clientWidth : 900;
+  const altura = pai ? pai.clientHeight : 500;
 
   // Sem largura de tecido não há rolo para desenhar: some, em vez de inventar
   // um. É o estado de quem apagou o campo da largura para digitar outro.
-  if (!larguraTecido || larguraTecido <= 0 || larguraDisponivel < 40 || alturaDisponivel < 40) {
+  if (!larguraTecido || larguraTecido <= 0 || largura < 40 || altura < 40) {
     canvas.width = 0;
     canvas.height = 0;
     return;
   }
-
-  // Deitado, como a tela sempre mostra: a largura do tecido é a ALTURA na
-  // tela, e o comprimento corre para a direita.
-  const px = Math.max(0.6, (alturaDisponivel - REGUA) / larguraTecido);
-  const alturaDoTecido = larguraTecido * px;
-  const largura = larguraDisponivel;
-  const altura = Math.round(alturaDoTecido) + REGUA;
 
   const dpr = window.devicePixelRatio || 1;
   canvas.width = Math.round(largura * dpr);
@@ -912,169 +1018,77 @@ export function desenharMidiaVazia(canvas, { larguraTecido } = {}) {
   canvas.style.width = `${largura}px`;
   canvas.style.height = `${altura}px`;
 
+  const ctx = canvas.getContext("2d");
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, largura, altura);
-  pintarMidia(ctx, { largura, altura, px, larguraTecido, tema: coresDaTela() });
+  const px = escalaDaMesa(altura, larguraTecido) * zoom;
+  const tema = coresDaTela();
+  pintarMesa(ctx, { largura, altura, px, larguraTecido, comprimento, tema, camera });
+  desenharReguas(canvas, { px, x: -camera.x, y: -camera.y, larguraTecido, comprimento, tema });
+
 }
 
 /**
- * O desenho da mídia vazia em si — superfície, grade, borda, régua e largura —
- * num contexto já na escala certa. Mora à parte porque o rascunho da busca
- * (`desenharRascunho`) põe as tentativas em cima desta mesma mesa.
+ * A MESA: a grade fica só no tecido, uma faixa mais clara e sem fim para a
+ * direita (a não ser que venha o `comprimento`); fora dele, a cor lisa. Serve à mesa vazia, ao
+ * rascunho da busca e ao encaixe pronto (pedido do dono, 2026-12-28; antes o
+ * tecido sumia num degradê e ficava preso no alto).
+ *
+ * A grade é o acento do tema em opacidade baixa, um quadrado a cada 20 cm, como
+ * os números da régua. Acima de uns 15% ela disputa com as peças. O tecido não
+ * leva contorno: quem mostra a beira dele é a cor (pedidos do dono, 2026-12-28).
  */
-function pintarMidia(ctx, { largura, altura, px, larguraTecido, tema }) {
-  const REGUA = 34;
-  const alturaDoTecido = larguraTecido * px;
-  ctx.textBaseline = "middle";
+function pintarMesa(ctx, { largura, altura, px, larguraTecido, comprimento = Infinity, tema, camera = { x: 0, y: 0 } }) {
+  ctx.fillStyle = tema.fora;
+  ctx.fillRect(0, 0, largura, altura);
 
-  /*
-   * Onde o sumiço começa. 30% deixa o começo do rolo em cor cheia — o
-   * bastante para a superfície ser lida como tecido — e dá ao degradê os
-   * outros 70% para morrer sem virar uma faixa dura.
-   */
-  const INICIO_DO_SUMICO = 0.3;
+  // O pedaço do tecido que aparece.
+  const x = Math.max(0, camera.x);
+  const y = Math.max(0, camera.y);
+  const fim = Math.min(altura, camera.y + larguraTecido * px);
+  const ponta = camera.x + comprimento * px;
+  const direita = Math.min(largura, ponta);
+  if (x >= direita || fim <= y) return;
+  ctx.fillStyle = tema.tecido;
+  ctx.fillRect(x, y, direita - x, fim - y);
 
-  /** O mesmo degradê, para qualquer cor que precise desaparecer junto. */
-  const sumindo = (cor, corTransparente) => {
-    const g = ctx.createLinearGradient(0, 0, largura, 0);
-    g.addColorStop(0, cor);
-    g.addColorStop(INICIO_DO_SUMICO, cor);
-    g.addColorStop(1, corTransparente);
-    return g;
+  const passo = 20 * px;
+  const riscar = (canto, ate, linha) => {
+    for (let i = Math.max(1, Math.ceil(-canto / passo)); canto + i * passo < ate; i++) linha(Math.round(canto + i * passo) + 0.5);
   };
-
-  /*
-   * ── A SUPERFÍCIE ─────────────────────────────────────────────────────────
-   *
-   * Um cinza QUENTE, e não o azulado de antes (`#171d21`). A interface inteira
-   * é quente (o fundo é `#0b0b0c` com o laranja lavando as bordas), e a mesa
-   * azulada era a única coisa fria da tela — lia como um retângulo colado de
-   * outro programa.
-   */
-  // A superfície é a cor dos cartões do tema, sumindo até o fundo.
-  ctx.fillStyle = sumindo(tema.tecido, comAlfa(tema.tecido, 0));
-  ctx.fillRect(0, 0, largura, alturaDoTecido);
-
-  /*
-   * ── A GRADE, nos dois eixos ──────────────────────────────────────────────
-   *
-   * É a peça que o painel web tem e que faltava aqui. Duas espessuras de informação
-   * na mesma malha: a linha fraca a cada 5 cm e a forte a cada 10. Uma grade
-   * de um nível só vira papel quadriculado — com dois, o olho conta de dez em
-   * dez sem parar para contar.
-   *
-   * Ela também é o que torna o degradê VISÍVEL. Na primeira versão disto o
-   * rolo era liso, e o tecido (`#171d21`) e a mesa por baixo são cores
-   * próximas demais para alguém enxergar uma virando a outra: o sumiço
-   * simplesmente não aparecia. O que some agora não é cor quase igual a
-   * outra — é um desenho que rareia até não haver mais nenhum.
-   *
-   * O `passo5 > 3` é o do painel web, e pela mesma razão: abaixo de uns três pixels
-   * as linhas fracas encostam umas nas outras e a grade vira um chapado mais
-   * claro. Some a malha fina e fica só a de 10 em 10.
-   */
-  const passo10 = 10 * px;
-  const passo5 = 5 * px;
-
-  const malha = (espacamento, comeco, cor, corTransparente) => {
-    ctx.strokeStyle = sumindo(cor, corTransparente);
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let x = comeco; x < largura; x += espacamento) {
-      const ex = Math.round(x) + 0.5;
-      ctx.moveTo(ex, 0);
-      ctx.lineTo(ex, alturaDoTecido);
-    }
-    for (let y = comeco; y < alturaDoTecido; y += espacamento) {
-      const ey = Math.round(y) + 0.5;
-      ctx.moveTo(0, ey);
-      ctx.lineTo(largura, ey);
-    }
-    ctx.stroke();
-  };
-
-  /*
-   * A GRADE É LARANJA, no acento da marca e em opacidade baixa.
-   *
-   * Era cinza-azulada, e o laranja aparecia só na borda da mídia — a malha
-   * ficava sendo de outro programa. Em laranja ela vira parte da mesma tela,
-   * e a borda continua sendo o traço FORTE porque é opaca, enquanto a grade
-   * vive em 6% e 13%.
-   *
-   * OS NÚMEROS SÃO BAIXOS DE PROPÓSITO. A grade é referência de medida, não
-   * desenho: ela tem de estar lá quando o olho procura e sumir quando o olho
-   * olha para a peça. Acima de uns 15% o laranja começa a disputar com as
-   * peças encaixadas, que são o que interessa ali.
-   */
-  // No acento do tema: laranja no escuro e no claro, magenta no de impressão.
-  if (passo5 > 3) malha(passo10, passo5, comAlfa(tema.acento, 0.06), comAlfa(tema.acento, 0));
-  malha(passo10, 0, comAlfa(tema.acento, 0.13), comAlfa(tema.acento, 0));
-
-  /*
-   * ── A BORDA DA MÍDIA, em três lados ──────────────────────────────────────
-   *
-   * Começo, cima e baixo, no laranja da marca. A direita fica aberta — ver o
-   * cabeçalho. É o traço mais forte do desenho de propósito: é ele que diz
-   * onde o tecido COMEÇA, e é contra ele que a primeira peça vai encostar.
-   */
-  ctx.strokeStyle = sumindo(tema.acento, comAlfa(tema.acento, 0));
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(largura, 0.75);
-  ctx.lineTo(0.75, 0.75);
-  ctx.lineTo(0.75, alturaDoTecido - 0.75);
-  ctx.lineTo(largura, alturaDoTecido - 0.75);
-  ctx.stroke();
-
-  /*
-   * ── A RÉGUA ──────────────────────────────────────────────────────────────
-   *
-   * Traço a cada 10 cm, mais alto e com o número a cada metro, em laranja
-   * claro como a do painel web. Ela some marca a marca, e não por degradê: um traço
-   * meio apagado ainda é um traço, e é o que mantém a régua legível até onde o
-   * tecido já está quase transparente. Abaixo de 4% de opacidade não se
-   * desenha — parar é mais barato que desenhar o que ninguém vê.
-   */
-  const baseDaRegua = altura - REGUA;
-  const xDoSumico = largura * INICIO_DO_SUMICO;
-  const opacidadeEm = (x) =>
-    x <= xDoSumico ? 1 : Math.max(0, 1 - (x - xDoSumico) / (largura - xDoSumico));
-
-  ctx.font = '9px "Inter Variable", "Inter", "Segoe UI", sans-serif';
+  ctx.strokeStyle = comAlfa(tema.acento, 0.13);
   ctx.lineWidth = 1;
+  ctx.beginPath();
+  riscar(camera.x, direita, (em) => { ctx.moveTo(em, y); ctx.lineTo(em, fim); });
+  riscar(camera.y, fim, (em) => { ctx.moveTo(x, em); ctx.lineTo(direita, em); });
+  ctx.stroke();
+}
 
-  for (let cm = 0; cm * px < largura; cm += 10) {
-    const x = Math.round(cm * px) + 0.5;
-    const opacidade = opacidadeEm(x);
-    if (opacidade < 0.04) break;
-
-    const metro = cm % 100 === 0;
-    ctx.globalAlpha = opacidade * (metro ? 1 : 0.55);
-    ctx.strokeStyle = tema.acento;
-    ctx.beginPath();
-    ctx.moveTo(x, baseDaRegua);
-    ctx.lineTo(x, baseDaRegua + (metro ? 9 : 4));
-    ctx.stroke();
-
-    if (metro && cm > 0) {
-      ctx.globalAlpha = opacidade;
-      ctx.fillStyle = tema.acento;
-      ctx.fillText(`${cm / 100}m`, x + 4, baseDaRegua + 18);
-    }
-  }
-  ctx.globalAlpha = 1;
-
-  /*
-   * A LARGURA ESCRITA, encostada na borda de cima.
-   *
-   * É a única coisa que a mesa vazia diz e o risco não: com peças em cima, a
-   * largura está no rodapé e na própria proporção do desenho. Vazia, sem um
-   * número, a faixa poderia ser 160 cm ou 320 — e é o número que a pessoa
-   * precisa conferir ANTES de soltar arquivo, não depois de encaixar.
-   */
-  ctx.font = '10px "Inter Variable", "Inter", "Segoe UI", sans-serif';
-  ctx.fillStyle = tema.acento;
-  ctx.fillText(`${larguraTecido} cm`, 10, 14);
+/**
+ * A MESA DE CORTE da janela do Risco: a mesma mesa, grade e réguas do Encaixe,
+ * num canvas só. Em `zoom` 1 a largura do tecido ocupa a altura, como lá. `pintar` recebe o canvas
+ * já no canto do tecido. Devolve a escala.
+ */
+export function desenharMesaDeCorte(canvas, { larguraTecido, zoom = 1, anda = { x: 0, y: 0 }, papel, pintar }) {
+  const largura = canvas.clientWidth, altura = canvas.clientHeight;
+  if (largura < 40 || altura < 40 || !(larguraTecido > 0)) return 0;
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.round(largura * dpr);
+  canvas.height = Math.round(altura * dpr);
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const R = REGUA_DA_MESA;
+  const px = escalaDaMesa(altura, larguraTecido) * zoom;
+  const camera = { x: R + anda.x, y: R + anda.y };
+  const tema = coresDaTela();
+  pintarMesa(ctx, { largura, altura, px, larguraTecido, tema, camera });
+  ctx.save();
+  ctx.translate(camera.x, camera.y);
+  pintar?.(ctx, px, tema);
+  ctx.restore();
+  const regua = (x, y, r) => { ctx.save(); ctx.translate(x, y); riscarRegua(ctx, { ...r, px, papel, tema }); ctx.restore(); };
+  regua(0, camera.y - R, { largura, altura: R, deitada: true, inicio: -camera.x, fimCm: Infinity });
+  regua(camera.x - R, 0, { largura: R, altura, deitada: false, inicio: -camera.y, fimCm: larguraTecido });
+  return px;
 }
 
 /*
@@ -1170,7 +1184,7 @@ function mesaPronta(largura, altura, px, larguraTecido, dpr) {
   canvas.height = Math.round(altura * dpr);
   const ctx = canvas.getContext("2d");
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  pintarMidia(ctx, { largura, altura, px, larguraTecido, tema });
+  pintarMesa(ctx, { largura, altura, px, larguraTecido, tema, camera: { x: REGUA_DA_MESA, y: REGUA_DA_MESA } });
   mesaDoRascunho = { canvas, largura, altura, larguraTecido, dpr, tema };
   return mesaDoRascunho;
 }
@@ -1183,8 +1197,8 @@ function mesaPronta(largura, altura, px, larguraTecido, dpr) {
 export function alcanceDoRascunho(canvas, larguraTecido) {
   const pai = canvas.parentElement;
   if (!pai || !(larguraTecido > 0)) return 0;
-  const px = Math.max(0.6, (pai.clientHeight - 22 - 34) / larguraTecido);
-  return (pai.clientWidth - 22) / px;
+  const px = escalaDaMesa(pai.clientHeight, larguraTecido);
+  return pai.clientWidth / px;
 }
 
 export function desenharRascunho(canvas, {
@@ -1193,8 +1207,6 @@ export function desenharRascunho(canvas, {
   artes = [],
   /** Peça que começa depois disto no rolo não é desenhada. */
   ateCm = Infinity,
-  /** Os metros do rótulo — o melhor até agora. `null` não escreve nada. */
-  metros = null,
   /**
    * Para animar a montagem: recebe o número da peça e diz se ela já entrou
    * (`0`) ou ainda não (`null`). Sem isto, todas são desenhadas.
@@ -1207,15 +1219,16 @@ export function desenharRascunho(canvas, {
     régua ficam atrás, e o rolo corre para a direita até a beirada. A busca
     acontece na mesa que a pessoa já estava olhando.
   */
-  const REGUA = 34;
   const pai = canvas.parentElement;
-  const largura = pai ? pai.clientWidth - 22 : 900;
-  const alturaDisponivel = pai ? pai.clientHeight - 22 : 500;
+  // O rascunho é a caixa inteira: a janela do risco anterior não serve aqui.
+  if (pai && pai.dataset.janelaDoRisco) soltarJanela(canvas, pai);
+  const largura = pai ? pai.clientWidth : 900;
+  const alturaDisponivel = pai ? pai.clientHeight : 500;
   if (!larguraTecido || larguraTecido <= 0 || largura < 40 || alturaDisponivel < 40) return;
 
-  const px = Math.max(0.6, (alturaDisponivel - REGUA) / larguraTecido);
+  const px = escalaDaMesa(alturaDisponivel, larguraTecido);
   const alturaDoTecido = larguraTecido * px;
-  const altura = Math.round(alturaDoTecido) + REGUA;
+  const altura = alturaDisponivel;
   const dpr = window.devicePixelRatio || 1;
 
   // Só mexe no tamanho do canvas quando ele realmente mudou: atribuir
@@ -1236,17 +1249,18 @@ export function desenharRascunho(canvas, {
   ctx.drawImage(mesa.canvas, 0, 0);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.imageSmoothingQuality = "low";
+  desenharReguas(canvas, { px, larguraTecido, tema: mesa.tema });
 
   /*
     DEITADO COMO O RESULTADO: a mesma moldura do `desenharEncaixe` — o desenho
-    é feito em pé e a folha gira um quarto de volta, com o tecido em cima e a
-    régua embaixo. A peça aparece no mesmo canto em que vai estar no final.
+    é feito em pé e a folha gira um quarto de volta, a partir do
+    canto das réguas. A peça aparece no mesmo canto em que vai estar no final.
   */
   ctx.save();
   ctx.beginPath();
-  ctx.rect(0, 0, largura, alturaDoTecido);
+  ctx.rect(REGUA_DA_MESA, REGUA_DA_MESA, largura, alturaDoTecido);
   ctx.clip();
-  ctx.translate(0, alturaDoTecido);
+  ctx.translate(REGUA_DA_MESA, REGUA_DA_MESA + alturaDoTecido);
   ctx.rotate(-Math.PI / 2);
 
   ctx.fillStyle = comAlfa(mesa.tema.acento, 0.22);
@@ -1273,16 +1287,4 @@ export function desenharRascunho(canvas, {
     }
   }
   ctx.restore();
-
-  // O melhor até agora, no lugar em que a mesa vazia escreve a largura.
-  if (metros != null) {
-    ctx.font = '11px "Inter Variable", "Inter", "Segoe UI", sans-serif';
-    const texto = `melhor até agora: ${(metros / 100).toFixed(2).replace(".", ",")} m`;
-    const larguraDoTexto = ctx.measureText(texto).width;
-    ctx.fillStyle = comAlfa(mesa.tema.fundo, 0.85);
-    ctx.fillRect(6, 5, larguraDoTexto + 10, 18);
-    ctx.fillStyle = mesa.tema.acento;
-    ctx.textBaseline = "middle";
-    ctx.fillText(texto, 11, 14);
-  }
 }

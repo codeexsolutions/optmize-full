@@ -1,0 +1,34 @@
+# A ligação do Optmize com o motor do TheoryRip.
+#
+# Aqui só mora a ligação. O motor é proprietário e fica no repositório dele,
+# ao lado deste (Desktop/theory/theory-rip): quem não o tem não compila isto,
+# e usa o `motor/optmize-motor.exe` já pronto. Para refazer: npm run build:motor
+[package]
+name = "optmize-motor"
+version = "0.1.0"
+edition = "2021"
+license = "LicenseRef-Proprietary"
+publish = false
+
+[workspace]
+
+[dependencies]
+trip-core = { path = "../../../../theory/theory-rip/crates/core" }
+trip-pdf = { path = "../../../../theory/theory-rip/crates/pdf" }
+trip-render = { path = "../../../../theory/theory-rip/crates/render" }
+trip-color = { path = "../../../../theory/theory-rip/crates/color" }
+trip-io = { path = "../../../../theory/theory-rip/crates/io" }
+trip-rip = { path = "../../../../theory/theory-rip/crates/rip" }
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+kurbo = "0.13"
+blake3 = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "tiff", "bmp", "gif", "rayon"] }
+rustybuzz = "0.20"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true

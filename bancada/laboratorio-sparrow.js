@@ -40,6 +40,7 @@ const { Worker, isMainThread, parentPort, workerData } = require("worker_threads
 const { carregarMotor } = require("./motor");
 const { prepararPeca, expandir } = require("./pecas");
 const { TRABALHOS } = require("./trabalhos");
+const { ehPasta, trabalhoDoNomeDaPasta } = require("./pasta-de-artes");
 
 // ==================== O TRABALHO ====================
 
@@ -53,7 +54,9 @@ function receitaDe(nomeComVezes) {
 }
 
 /** As peças prontas (máscaras) de um trabalho: o mesmo caminho do `corrida.js`. */
-function prepararTrabalho(motor, nomeComVezes) {
+async function prepararTrabalho(motor, nomeComVezes) {
+  // Uma pasta de artes de verdade (ver `trabalhoDoNomeDaPasta`).
+  if (ehPasta(nomeComVezes)) return trabalhoDoNomeDaPasta(motor, nomeComVezes);
   const receita = receitaDe(nomeComVezes);
   const { passo, raio } = motor.grade(receita.larguraTecido, receita.espaco);
   const pecas = receita.pecas.map((p) => prepararPeca(motor, p.nome, {
@@ -118,9 +121,9 @@ async function filho() {
   if (!motor.comEncolhedor) throw new Error("o WASM do sparrow não carregou");
   const trabalhos = new Map();
   parentPort.postMessage({ tipo: "pronto" });
-  parentPort.on("message", (tarefa) => {
+  parentPort.on("message", async (tarefa) => {
     if (tarefa.tipo === "fim") { process.exit(0); }
-    if (!trabalhos.has(tarefa.trabalho)) trabalhos.set(tarefa.trabalho, prepararTrabalho(motor, tarefa.trabalho));
+    if (!trabalhos.has(tarefa.trabalho)) trabalhos.set(tarefa.trabalho, await prepararTrabalho(motor, tarefa.trabalho));
     const trabalho = trabalhos.get(tarefa.trabalho);
     const partida = remontarPartida(trabalho, tarefa.partida);
     const config = {
@@ -148,7 +151,12 @@ async function filho() {
       tipo: "feito",
       corrida: {
         trabalho: tarefa.trabalho, braco: tarefa.nomeBraco, semente: tarefa.semente,
-        inicial: partida.consumo, final: r.resultado ? r.resultado.consumo : partida.consumo,
+        inicial: partida.consumo,
+        // O final é o melhor que chegou DENTRO do prazo, como na produção (o
+        // vigia encerra o worker no prazo e vale o último relato). O sparrow
+        // pode passar um pouco do relógio dentro da última separação.
+        final: curva.filter(([t]) => t <= tarefa.tempoMs).reduce((m, [, v]) => Math.min(m, v), partida.consumo),
+        finalSemPrazo: r.resultado ? r.resultado.consumo : partida.consumo,
         curva, voltas, ms, relatos: r.relatos, rejeitados: r.rejeitados, motivo: r.motivo, pares,
         estatisticas: r.estatisticas || null,
         // Com etapas, a estatística de forma (vértices, área) é a da primeira.
@@ -253,7 +261,7 @@ async function pai() {
   for (const nome of o.trabalhos) {
     if (partidas[nome]) continue;
     const t0 = Date.now();
-    const trabalho = prepararTrabalho(motor, nome);
+    const trabalho = await prepararTrabalho(motor, nome);
     partidas[nome] = await calcularPartida(motor, trabalho, o.partidaMs, 20260824);
     console.log(`partida ${nome}: ${trabalho.itens.length} peças, ${metros(partidas[nome].consumo)} m (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   }
@@ -261,7 +269,7 @@ async function pai() {
   // Os limites inferiores de cada trabalho (ver src/motores/limitesInferiores.js).
   o.limites = {};
   for (const nome of o.trabalhos) {
-    const t = prepararTrabalho(motor, nome);
+    const t = await prepararTrabalho(motor, nome);
     o.limites[nome] = motor.limitesInferiores(t.itens, t.receita.larguraTecido, t.receita.espaco);
   }
 

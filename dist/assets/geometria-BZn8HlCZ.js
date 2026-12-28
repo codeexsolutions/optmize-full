@@ -1,0 +1,1 @@
+import{n as e}from"./rolldown-runtime-D2aABDIb.js";function t(e){return Math.round(e*10)/10}function n(e){let t=1/0,n=1/0,r=-1/0,i=-1/0;for(let a of e)a.x<t&&(t=a.x),a.x>r&&(r=a.x),a.y<n&&(n=a.y),a.y>i&&(i=a.y);return{minX:t,minY:n,maxX:r,maxY:i,largura:r-t,altura:i-n}}var r=e((()=>{}));export{n,r,t};

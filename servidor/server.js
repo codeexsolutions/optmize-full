@@ -29,7 +29,6 @@ const { RAIZ_DE_UPLOADS, PASTA_DO_APP } = require("./caminhos");
 require("./db"); // garante que o banco SQLite e as tabelas existem antes de tudo
 const encaixePdfRouter = require("./encaixe-pdf");
 const encaixeMemoriaRouter = require("./encaixe-memoria");
-const riscoPdfRouter = require("./risco-pdf");
 const moldesRouter = require("./moldes-api");
 const projetosRouter = require("./projetos-api");
 const galeriaArquivosRouter = require("./galeria-arquivos-api");
@@ -86,14 +85,6 @@ app.use("/api/encaixe", require("./encaixe-relatorio"));
 // rotas acima. Ver o cabeçalho de `arte-entrada.js`.
 app.use("/api/arte", require("./arte-entrada"));
 
-// O Extrator recebe a foto crua (ver o cabeçalho de `extrator-api.js`): vem
-// antes do express.json geral, pelo mesmo motivo do /api/arte.
-app.use("/api/extrator", require("./extrator-api"));
-
-// O PDF do risco que a tela Digitalizar achou. Linha, e só linha — não sobe
-// arte nenhuma —, então o limite dele mora dentro da própria rota, e não aqui.
-app.use("/api/risco", riscoPdfRouter);
-
 app.use(express.json({ limit: "15mb" })); // dá folga para o contorno de um molde com muitas peças
 
 // Os arquivos que as duas telas usam como estão: o sprite de ícones e o wasm
@@ -138,6 +129,8 @@ app.use("/uploads", express.static(RAIZ_DE_UPLOADS));
 app.use("/api/sessao", sessaoDaConta.rotas);
 
 app.use("/api/moldes", moldesRouter);
+// O Corte: ordens, enfestos e riscos (o molde vem da biblioteca acima).
+app.use("/api/corte", require("./corte-api"));
 app.use("/api/projetos", projetosRouter);
 app.use("/api/galeria", galeriaArquivosRouter);
 // A Reposição: cada trabalho exportado, guardado para refazer peças.

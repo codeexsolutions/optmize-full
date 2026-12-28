@@ -8,9 +8,7 @@ const raiz = path.resolve(__dirname, '..');
 const compilado = buildSync({
   stdin: {
     contents: `export { ProvedorDeDialogo, useDialogo } from './src/casca/Dialogo';
-      export { Projetos } from './src/telas/Projetos';
-      export { Moldes } from './src/telas/Moldes';
-      export { MemoryRouter } from 'react-router-dom';`,
+      export { Projetos } from './src/telas/Projetos';`,
     resolveDir: raiz,
   },
   bundle: true, write: false, platform: 'node', format: 'cjs',
@@ -25,7 +23,7 @@ for (const nome of ['window', 'document', 'HTMLElement', 'Node', 'Event', 'Mouse
 global.IS_REACT_ACT_ENVIRONMENT = true;
 dom.window.HTMLCanvasElement.prototype.getContext = () => null;
 mod._compile(compilado, mod.filename);
-const { ProvedorDeDialogo, useDialogo, Projetos, Moldes, MemoryRouter } = mod.exports;
+const { ProvedorDeDialogo, useDialogo, Projetos } = mod.exports;
 const React = require('react');
 const { act } = React;
 const { createRoot } = require('react-dom/client');
@@ -127,43 +125,10 @@ async function conferirProjetos() {
   await act(async () => root.unmount());
 }
 
-async function conferirMoldes() {
-  const aberturas = [];
-  global.fetch = async url => {
-    if (url === '/api/moldes') return Response.json([
-      { id: 1, nome: 'Molde A', tamanhos: [], totalPecas: 0, pecasPorUnidade: 0 },
-      { id: 2, nome: 'Molde B', tamanhos: [], totalPecas: 0, pecasPorUnidade: 0 },
-    ]);
-    if (/^\/api\/moldes\/\d+$/.test(url)) {
-      const resposta = adiada(); aberturas.push(resposta); return resposta.promise;
-    }
-    throw new Error('Requisição inesperada: ' + url);
-  };
-  const root = await montar(elemento(MemoryRouter, null, elemento(ProvedorDeDialogo, null, elemento(Moldes))));
-  const encaixar = indice => [...document.querySelectorAll('[data-molde]')][indice]
-    .querySelector('button');
-  await clicar(encaixar(0));
-  await clicar(encaixar(1));
-  const molde = (id, nome) => Response.json({ id, nome, pecas: [], artes: [] });
-  await act(async () => aberturas[1].resolve(molde(2, 'Molde B')));
-  await act(async () => aberturas[0].resolve(molde(1, 'Molde A')));
-  assert.match(document.querySelector('.modal-topo').textContent, /Molde B/,
-    'resposta de molde anterior não substitui o último escolhido');
-  await act(async () => root.unmount());
-
-  const novoRoot = await montar(elemento(MemoryRouter, null, elemento(ProvedorDeDialogo, null, elemento(Moldes))));
-  await clicar(encaixar(0));
-  await clicar([...document.querySelectorAll('button')].find(x => x.textContent.includes('Adicionar molde')));
-  await act(async () => aberturas[2].resolve(molde(1, 'Molde A')));
-  assert.ok(document.querySelector('.modal-passo'), 'adicionar um molde cancela abertura pendente da estante');
-  await act(async () => novoRoot.unmount());
-}
-
 async function main() {
   await conferirDialogos();
   await conferirProjetos();
-  await conferirMoldes();
   dom.window.close();
-  console.log('Revisão frontend: diálogos, projetos e moldes passaram.');
+  console.log('Revisão frontend: diálogos e projetos passaram.');
 }
 main().catch(erro => { console.error(erro); process.exitCode = 1; dom.window.close(); });

@@ -1,7 +1,6 @@
 const assert = require('node:assert/strict');
 const express = require('express');
 const sharp = require('sharp');
-const zlib = require('node:zlib');
 
 const uso = require.resolve('../servidor/uso');
 let cobrancas = 0;
@@ -10,16 +9,21 @@ require.cache[uso] = { id: uso, filename: uso, loaded: true, exports: {
 } };
 const router = require('../servidor/encaixe-pdf');
 
-function pecasNoPdf(bytes) {
-  const texto = bytes.toString('latin1');
-  const streams = [...texto.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)];
+/** Quantas imagens o PDF desenha, contadas por quem o abre: as que estão dentro de grupos também. */
+async function pecasNoPdf(bytes) {
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(bytes), verbosity: 0 }).promise;
   let total = 0;
-  for (const stream of streams) {
-    try {
-      const conteudo = zlib.inflateSync(Buffer.from(stream[1], 'latin1')).toString('latin1');
-      total += (conteudo.match(/\/I\d+ Do\b/g) || []).length;
-    } catch {}
+  for (let n = 1; n <= doc.numPages; n++) {
+    const { fnArray, argsArray } = await (await doc.getPage(n)).getOperatorList();
+    fnArray.forEach((f, i) => {
+      if (f === pdfjs.OPS.paintImageXObject || f === pdfjs.OPS.paintInlineImageXObject) total++;
+      // O leitor junta numa só ordem as cópias seguidas da mesma imagem.
+      if (f === pdfjs.OPS.paintImageXObjectRepeat) total += argsArray[i][3].length / 2;
+      if (f === pdfjs.OPS.paintInlineImageXObjectGroup) total += argsArray[i][1].length;
+    });
   }
+  await doc.loadingTask.destroy();
   return total;
 }
 
@@ -62,11 +66,11 @@ async function principal() {
     await enviar('longo', 'manga');
     const completo = await pdf('longo', ['frente', 'frente', 'costas', 'manga', 'manga'], { manterSessao: true });
     assert.equal(completo.status, 200);
-    assert.equal(pecasNoPdf(completo.bytes), 5, 'Exportação longa precisa manter todas as artes e cópias');
+    assert.equal(await pecasNoPdf(completo.bytes), 5, 'Exportação longa precisa manter todas as artes e cópias');
     agora += 6 * 60 * 1000;
     const bancada = await pdf('longo', ['frente', 'costas']);
     assert.equal(bancada.status, 200);
-    assert.equal(pecasNoPdf(bancada.bytes), 2);
+    assert.equal(await pecasNoPdf(bancada.bytes), 2);
     assert.equal((await pdf('longo', ['frente'])).status, 400);
 
     await enviar('invalida', 'frente');

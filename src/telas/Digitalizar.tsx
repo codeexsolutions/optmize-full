@@ -5,7 +5,7 @@
  *
  * Larga-se a foto dos moldes na mesa (PNG, BMP, JPG), o sistema acha a volta
  * por fora de CADA peça e desenha os riscos em cima da foto. A pessoa corrige
- * o que quiser — com o editor estilo Corel, o mesmo da Montagem —, mede as peças com a fita e
+ * o que quiser — com o editor estilo Corel —, mede as peças com a fita e
  * diz quanto deu cada uma. Cada peça medida fica com a sua medida; a que ficar
  * sem medida segue a média das medidas, então medir uma só ainda basta.
  *
@@ -58,22 +58,19 @@
  * A SAÍDA
  * ---------------------------------------------------------------------------
  *
- * Esta tela não baixa arquivo. O risco medido vira um molde-RASCUNHO na
- * estante e a Montagem abre em cima dele (`telas/Montagem.tsx`): é lá que a
- * peça ganha papel, pique e margem, e é de lá que saem o PDF, o SVG e o
- * Encaixe. Baixar daqui entregava um risco sem nome nem pique, que alguém
- * tinha de marcar à mão no Corel e mandar de volta pela estante.
+ * Esta tela não baixa arquivo: o risco medido vai direto para a lista do
+ * Encaixe, uma peça por risco, e é de lá que sai o PDF. (A Montagem e a
+ * estante de Moldes, por onde ele passava, saíram do programa em 2026-12-27.)
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLigacao } from "../producao/ligacao";
 import { Icone } from "../casca/Icone";
 import { carregarImagem, lerComoDataURL } from "../utils/arquivoDeImagem";
 import { prepararArteParaONavegador } from "../api/arte";
 import { formatarCm } from "../utils/numero";
 import { aliviarContorno, contornosDasManchas } from "../motores/moldes";
 import { achatarCurvas } from "../motores/ajusteDeCurvas";
-import { moldesApi } from "../api/moldes";
 import { previaDoExemplo } from "./moldes/exemplo";
 import { marcacoesPadrao, pecaParaGravar } from "../motores/montagem";
 import {
@@ -121,7 +118,7 @@ const ZOOM_MAX = 12;
  * (`moldes/exemplo.ts`, tamanho M) em papel claro sobre mesa escura, cada uma
  * levemente torta, com um granulado de foto. É para quem abre a tela sem foto
  * nenhuma ver o caminho inteiro — achar os riscos, informar a medida, mandar
- * para a Montagem.
+ * para o Encaixe.
  */
 async function fotoDeExemplo(): Promise<File> {
   const ESCALA = 9; // pixels por cm
@@ -172,7 +169,7 @@ async function fotoDeExemplo(): Promise<File> {
 }
 
 export function Digitalizar() {
-  const navegar = useNavigate();
+  const ligacao = useLigacao();
   const [nome, setNome] = useState("");
   const [imagem, setImagem] = useState<HTMLImageElement | null>(null);
   const [achado, setAchado] = useState<any>(null);
@@ -597,34 +594,26 @@ export function Digitalizar() {
     if (editor.retangulo) desenharRetangulo(ctx, editor.retangulo.de, editor.retangulo.ate, emTela);
   }, [imagem, achado, edicao, qual, editor.selecionados, editor.retangulo, editor.sob, editor.alcas]);
 
-  /*
-   * O risco vira um molde-RASCUNHO na estante, e a tela passa para a
-   * Montagem em cima dele. Rascunho porque as peças ainda não sabem o que são
-   * — "outro", sem nome — e é lá que ganham papel, pique e margem. Ver
-   * docs/superpowers/specs/2026-09-26-montagem-de-moldes-design.md.
-   */
+  /* O risco medido vira peça na lista do Encaixe, e a tela passa para lá. */
   const continuar = async () => {
-    if (!emCm) return;
+    if (!emCm || !ligacao) return;
     setCriando(true);
     setErro("");
     try {
+      const nomeDoMolde = nome.trim() || "Molde digitalizado";
       const pecasProntas = emCm.pecas.map((p: any, i: number) => {
+        const nomeDaPeca = emCm.pecas.length > 1 ? `${nomeDoMolde} ${i + 1}` : nomeDoMolde;
         const g = pecaParaGravar({
-          tamanho: "base", papel: "outro", nome: null, quantidade: 1, furos: [], origem: "Digitalizar",
+          tamanho: "base", papel: "outro", nome: nomeDaPeca, quantidade: 1, furos: [], origem: "Digitalizar",
           largura: 0, altura: 0, contorno: [], nos: p.nos, marcacoes: marcacoesPadrao(p.nos),
         });
         if (!g.peca) throw new Error(`A peça ${i + 1}: ${g.erro}.`);
         return g.peca;
       });
-      const { id } = await moldesApi.criar({
-        nome: nome.trim() || "Molde digitalizado",
-        observacoes: "Digitalizado de uma foto.",
-        situacao: "rascunho",
-        pecas: pecasProntas,
-      });
-      navegar(`/montagem?molde=${id}`);
+      await ligacao.mandarMoldeParaOEncaixe({ nome: nomeDoMolde, tamanho: "base", pecas: pecasProntas, unidades: 1 });
+      ligacao.irPara("encaixe");
     } catch (e: any) {
-      setErro(e?.message || "Não consegui criar o molde.");
+      setErro(e?.message || "Não consegui mandar as peças para o Encaixe.");
     } finally {
       setCriando(false);
     }
@@ -643,7 +632,7 @@ export function Digitalizar() {
 
   return (
     /*
-     * A JANELA INTEIRA, no padrão dos Moldes: a barra própria em cima, parada,
+     * A JANELA INTEIRA, como as outras bancadas: a barra própria em cima, parada,
      * sem o cabeçalho de página da casca (ver `bancada`, em casca/Casca.tsx),
      * e o trabalho rolando por baixo dela.
      */
@@ -896,9 +885,9 @@ export function Digitalizar() {
                     <input type="text" value={nome} onChange={(e) => setNome(e.target.value)} className="m-0! mt-1 w-full!" />
                   </label>
                   <button type="button" className="btn primary mt-3 w-full justify-center" onClick={() => void continuar()} disabled={!emCm || criando}
-                    title={emCm ? "O molde vai para a estante como rascunho e abre na Montagem" : "Informe a medida de pelo menos uma peça"}>
+                    title={emCm ? "As peças entram na lista do Encaixe" : "Informe a medida de pelo menos uma peça"}>
                     <Icone referencia="icones.svg#arrow-right" className="size-4" />
-                    {criando ? "Criando o molde…" : "Continuar para a montagem"}
+                    {criando ? "Mandando…" : "Mandar para o Encaixe"}
                   </button>
                   {!emCm && <p className="m-0 mt-2 text-center text-[0.74rem] text-tinta-apagada">Falta a medida de uma peça.</p>}
                 </div>

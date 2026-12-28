@@ -1,8 +1,18 @@
 /** Estrutura React; listas e canvas são controlados pelo módulo de produção. */
-import { memo } from "react";
-import { BotaoComoUsarDa } from "../casca/ComoUsar";
-import { BotaoRelatorioDoEncaixe } from "./RelatorioDoEncaixe";
-import { BotaoDiagnosticoDoEncaixe } from "./DiagnosticoDoEncaixe";
+import { memo, type PointerEvent } from "react";
+import { SaidaDoRip } from "../casca/SaidaDoRip";
+import { RIP_LIGADO } from "../estado/saidaDoRip";
+
+/** O fio laranja das réguas acompanha o mouse. Direto no estilo: não redesenha nada. */
+function seguirNaRegua(evento: PointerEvent<HTMLDivElement>) {
+  const mesa = evento.currentTarget;
+  const caixa = mesa.getBoundingClientRect();
+  mesa.style.setProperty("--mouse-x", `${evento.clientX - caixa.left}px`);
+  mesa.style.setProperty("--mouse-y", `${evento.clientY - caixa.top}px`);
+  mesa.dataset.mouse = "1";
+}
+function sairDaRegua(evento: PointerEvent<HTMLDivElement>) { delete evento.currentTarget.dataset.mouse; }
+
 export const Encaixe = memo(function Encaixe() { return <><div className="page h-full" data-page="encaixe">
 
 
@@ -17,95 +27,36 @@ export const Encaixe = memo(function Encaixe() { return <><div className="page h
 
 <div className="barra-bancada flex shrink-0 items-center justify-between gap-2 border-b border-linha bg-painel-suave">
 
-<span className="flex min-w-0 items-baseline gap-2">
-
-<span className="eyebrow shrink-0">
-{"Arquivos"}
-</span>
-
-<span id="encaixe-contagem" className="truncate font-mono text-[10px] text-tinta-apagada">
+{/* A conta não aparece aqui (pedido do dono, 2026-12-27): ela está no rodapé
+    da mesa e na janela do Optmizar. Fica para o leitor de tela. */}
+<span id="encaixe-contagem" className="sr-only">
 {"0 · 0 cóp."}
 </span>
 
-</span>
-
-
-</div>
-
-
-
-<div id="encaixe-qtd-lote" className="hidden shrink-0 items-center gap-1.5 border-b border-linha px-3 py-1.5">
-
-<label htmlFor="encaixe-qtd-todas" className="shrink-0 text-[10px] text-tinta-apagada">
-{"Qtd de cada"}
+{/* As ações, com o nome embaixo do ícone: à esquerda a pasta que traz os
+    arquivos do trabalho, à direita o Optmizar. */}
+<label className="acao-da-lista file-label" title="Escolher os arquivos do trabalho">
+<svg viewBox="0 0 24 24" aria-hidden="true"><use href="icones.svg#folder-open" /></svg>
+{"Trabalho"}
+<input type="file" id="encaixe-files" accept="image/*,.tif,.tiff,.dxf,.plt,.hpgl,.adsx,.svg,.pdf" multiple={true} className="hidden" />
 </label>
 
-<input type="number" id="encaixe-qtd-todas" min="1" step="1" placeholder="40" className="w-14! shrink-0 rounded border border-linha bg-painel px-1! py-0.5! text-center font-mono text-[11px] text-tinta focus:border-[var(--accent-line)] focus:outline-none" />
-
-<button type="button" id="btn-encaixe-qtd-todas" className="btn secondary btn-sm flex-1 whitespace-nowrap">
-{"Aplicar em todas"}
+<span className="acoes-da-lista">
+{/* Com encaixe na tela o Optmizar vira Complementar, e o "Refazer" aparece ao
+    lado para quem quer o encaixe do zero (ver `atualizarBotaoPrincipal`, em
+    producao/controlador.js). */}
+<button type="button" id="btn-optmizar-de-novo" className="acao-da-lista hidden" title="Optmizar de novo, refazendo o encaixe com todas as peças da lista">
+<svg viewBox="0 0 24 24" aria-hidden="true"><use href="icones.svg#refresh-cw" /></svg>
+{"Refazer"}
 </button>
-
-</div>
-
-<div id="encaixe-aviso-cor" className="hidden">
-
-</div>
-
-
-
-<div id="encaixe-barra-grupo" className="hidden shrink-0 items-center gap-1.5 border-b border-linha bg-painel-suave px-3 py-1.5">
-
-<span id="encaixe-grupo-conta" className="min-w-0 flex-1 truncate text-[10px] text-tinta-apagada">
-
+<button type="button" id="btn-encaixar" className="acao-da-lista">
+<svg viewBox="0 0 24 24" aria-hidden="true"><use id="btn-encaixar-icone" href="icones.svg#puzzle" /></svg>
+<span id="btn-encaixar-rotulo">{"Optmizar"}</span>
+</button>
 </span>
 
-<button type="button" id="btn-encaixe-marcar-todas" className="btn secondary btn-sm" title="Marcar todas as peças">
-{"Todas"}
-</button>
-
-<button type="button" id="btn-encaixe-criar-grupo" className="btn secondary btn-sm">
-{"Criar grupo"}
-</button>
-
-<button type="button" id="btn-encaixe-tirar-grupo" className="btn secondary btn-sm hidden">
-{"Desagrupar"}
-</button>
-
-<button type="button" id="btn-encaixe-limpar-selecao" className="btn-x" title="Limpar a seleção">
-{"×"}
-</button>
-
 </div>
 
-{/*
-  O GIRO DAS PEÇAS MARCADAS: a peça que pode girar 90° no meio das que seguem
-  o sentido do tecido. Aparece junto com a barra de cima (ver `giroNoLote`,
-  em producao/controlador.js).
-*/}
-<div id="encaixe-giro-lote" className="hidden shrink-0 items-center gap-1 border-b border-linha bg-painel-suave px-3 py-1.5" role="group" aria-label="Giro das peças marcadas">
-
-<span className="shrink-0 text-[10px] text-tinta-apagada">
-{"Giro"}
-</span>
-
-<button type="button" data-giro-lote="livre" aria-pressed="false" className="btn secondary btn-sm flex-1 whitespace-nowrap px-1! text-[10px]!" title="Pode girar 90°: deita e levanta para caber melhor">
-{"Gira 90°"}
-</button>
-
-<button type="button" data-giro-lote="180" aria-pressed="false" className="btn secondary btn-sm flex-1 whitespace-nowrap px-1! text-[10px]!" title="Só vira de cabeça para baixo: continua no mesmo eixo do tecido">
-{"Só 180°"}
-</button>
-
-<button type="button" data-giro-lote="fixa" aria-pressed="false" className="btn secondary btn-sm flex-1 whitespace-nowrap px-1! text-[10px]!" title="Não gira: segue o sentido do tecido">
-{"Não gira"}
-</button>
-
-<button type="button" data-giro-lote="padrao" aria-pressed="false" className="btn secondary btn-sm flex-1 whitespace-nowrap px-1! text-[10px]!" title="Volta a seguir o giro escolhido no Optmizar">
-{"Padrão"}
-</button>
-
-</div>
 
 <div id="encaixe-pecas-body" className="min-h-0 flex-1 overflow-y-auto">
 
@@ -113,60 +64,12 @@ export const Encaixe = memo(function Encaixe() { return <><div className="page h
 
 
 
-<div className="shrink-0 space-y-2.5 border-t border-linha p-3">
+{/* O pé da coluna: só aparece quando há recado para mostrar. */}
+<div className="rodape-da-lista shrink-0 space-y-2.5 border-t border-linha p-3">
 
 <p id="encaixe-error" className="hint error hidden m-0!">
 
 </p>
-
-<div id="encaixe-resumo-lateral" className="hidden rounded-xl border border-linha bg-painel-suave p-3">
-
-</div>
-
-{/* O Optmizar na largura inteira e na altura do "Entrar" da entrada (50px):
-    é o botão mais apertado da tela, e espremido ao lado dos outros dois ele
-    ficava do tamanho de um botão qualquer. */}
-<button id="btn-encaixar" className="btn primary min-h-[50px]! w-full justify-center text-[15px]!">
-{"Optmizar"}
-</button>
-
-<div className="flex items-stretch gap-2">
-
-{/* Com encaixe na tela o botão de cima vira Complementar. Quem juntou mais
-    peças à lista e quer refazer o risco inteiro usa este, que só aparece
-    nessa hora (ver `atualizarBotaoPrincipal`, em producao/controlador.js). */}
-<button id="btn-optmizar-de-novo" className="btn secondary hidden shrink-0 px-3!" type="button" title="Optmizar de novo, refazendo o encaixe com todas as peças da lista" aria-label="Optmizar de novo">
-<svg className="size-[15px]" viewBox="0 0 24 24" aria-hidden="true">
-<use href="icones.svg#refresh-cw">
-
-</use>
-</svg>
-</button>
-
-{/* Os três sempre à vista: Optmizar, Arquivos e a lixeira. A lixeira nasce
-    desligada e só acende quando há arquivo na lista (ver
-    `atualizarPainelDoTrabalho`, em producao/controlador.js). */}
-<label className="btn secondary file-label mt-0! min-w-0 flex-1 justify-center gap-1.5 px-3!" title="Adicionar arquivos">
-<svg className="size-[15px]" viewBox="0 0 24 24" aria-hidden="true">
-<use href="icones.svg#file-plus">
-
-</use>
-</svg>
-{"Arquivos"}
-<input type="file" id="encaixe-files" accept="image/*,.tif,.tiff,.dxf,.plt,.hpgl,.svg,.pdf" multiple={true} className="hidden" />
-</label>
-
-<button id="btn-limpar-pecas" className="btn secondary shrink-0 px-3!" type="button" disabled={true} title="Limpar a lista" aria-label="Limpar a lista">
-
-<svg className="size-[15px]" viewBox="0 0 24 24" aria-hidden="true">
-<use href="icones.svg#trash-2">
-
-</use>
-</svg>
-
-</button>
-
-</div>
 
 </div>
 
@@ -196,15 +99,9 @@ export const Encaixe = memo(function Encaixe() { return <><div className="page h
 
 <span className="ml-auto flex shrink-0 items-center gap-0.5">
 
-<BotaoDiagnosticoDoEncaixe />
+<button id="btn-zoom-menos" className="grid size-9 place-items-center rounded-md text-tinta-fraca transition-colors hover:bg-painel hover:text-tinta" type="button" title="Diminuir zoom" aria-label="Diminuir zoom">
 
-<BotaoRelatorioDoEncaixe />
-
-<BotaoComoUsarDa nome="encaixe" className="mr-2" />
-
-<button id="btn-zoom-menos" className="grid size-7 place-items-center rounded-md text-tinta-fraca transition-colors hover:bg-painel hover:text-tinta" type="button" title="Diminuir zoom">
-
-<svg className="size-[14px]" viewBox="0 0 24 24" aria-hidden="true">
+<svg className="size-5" viewBox="0 0 24 24" aria-hidden="true">
 <use href="icones.svg#zoom-out">
 
 </use>
@@ -212,18 +109,24 @@ export const Encaixe = memo(function Encaixe() { return <><div className="page h
 
 </button>
 
-<button id="btn-zoom-ajustar" className="w-12 rounded-md py-1 text-center font-mono text-[11px] text-tinta-fraca transition-colors hover:bg-painel hover:text-tinta" type="button" title="Voltar ao tamanho que cabe na tela">
-{"100%"}
-</button>
+<span id="zoom-valor" className="w-12 text-center font-mono text-[12px] text-tinta-fraca">{"100%"}</span>
 
-<button id="btn-zoom-mais" className="grid size-7 place-items-center rounded-md text-tinta-fraca transition-colors hover:bg-painel hover:text-tinta" type="button" title="Aumentar zoom">
+<button id="btn-zoom-mais" className="grid size-9 place-items-center rounded-md text-tinta-fraca transition-colors hover:bg-painel hover:text-tinta" type="button" title="Aumentar zoom" aria-label="Aumentar zoom">
 
-<svg className="size-[14px]" viewBox="0 0 24 24" aria-hidden="true">
+<svg className="size-5" viewBox="0 0 24 24" aria-hidden="true">
 <use href="icones.svg#zoom-in">
 
 </use>
 </svg>
 
+</button>
+
+<button id="btn-zoom-ajustar" className="ml-1.5 flex h-8 items-center gap-1.5 rounded-md border border-linha px-2.5 text-[12px] text-tinta-fraca transition-colors hover:bg-painel hover:text-tinta" type="button" title="Voltar para 100%, com a mesa inteira na tela">
+<svg className="size-4" viewBox="0 0 24 24" aria-hidden="true">
+<use href="icones.svg#scan">
+</use>
+</svg>
+{"100%"}
 </button>
 
 </span>
@@ -232,9 +135,17 @@ export const Encaixe = memo(function Encaixe() { return <><div className="page h
 
 
 
-<div className="relative min-h-0 flex-1">
+{/* AS RÉGUAS, fora da área que rola: em cima o comprimento do rolo, à esquerda
+    a largura do tecido. Quem as desenha é `motores/desenhoDoEncaixe.js`; o fio
+    que segue o mouse em cada uma é CSS (`--mouse-x` e `--mouse-y`). */}
+<div className="mesa-com-regua" onPointerMove={seguirNaRegua} onPointerLeave={sairDaRegua}>
+<span className="mesa-regua-canto" aria-hidden="true" />
+<div className="mesa-regua" aria-hidden="true"><canvas className="mesa-regua-comprimento" /></div>
+<div className="mesa-regua de-lado" aria-hidden="true"><canvas className="mesa-regua-largura" /></div>
 
-<div id="encaixe-resultado" className="peer absolute inset-0 hidden flex flex-col overflow-hidden p-3">
+<div className="relative min-h-0 min-w-0">
+
+<div id="encaixe-resultado" className="peer absolute inset-0 hidden flex flex-col overflow-hidden">
 
 <div className="encaixe-canvas-wrap relative">
 
@@ -260,166 +171,24 @@ export const Encaixe = memo(function Encaixe() { return <><div className="page h
     Quem a acende é a mesma regra de `producao.css` que acende o cartão — ver
     lá o porquê do `!important`. Quem a DESENHA é o `controlador.js`.
 */}
-<div className="mesa-midia pointer-events-none absolute inset-0 hidden place-items-center p-3">
+<div className="mesa-midia pointer-events-none absolute inset-0 hidden place-items-center">
 <canvas id="encaixe-canvas-vazio">
 </canvas>
 </div>
 
-<div id="encaixe-mesa-dica" role="button" tabIndex={0} aria-label="Escolher os arquivos do encaixe" title="Clique para escolher os arquivos" className="mesa-dica absolute inset-0 hidden cursor-pointer place-items-center p-6 outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--accent-line)]">
+{/* OS ARQUIVOS NA MESA, antes do encaixe: um quadrado por arquivo, no tamanho
+    real, desde o instante em que ele é escolhido. O encaixe toma o lugar deles.
+    Quem desenha é `desenharFolhas`, em producao/controlador.js. */}
+<div id="encaixe-folhas" className="encaixe-folhas" role="list" aria-label="Arquivos do encaixe" />
 
-{/* O CONVITE É UMA ÁREA MARCADA NA PRÓPRIA MESA, e não um cartão por cima
-    dela: fundo transparente (a grade aparece), contorno tracejado e as marcas
-    de corte nos cantos, como a região de corte riscada no tecido. Ver
-    `.mesa-convite` em producao.css. */}
-<div className="mesa-convite max-w-sm p-6 text-center">
-<span aria-hidden="true" className="mesa-convite-corte mesa-convite-corte-1" />
-<span aria-hidden="true" className="mesa-convite-corte mesa-convite-corte-2" />
-<span aria-hidden="true" className="mesa-convite-corte mesa-convite-corte-3" />
-<span aria-hidden="true" className="mesa-convite-corte mesa-convite-corte-4" />
-
-<span className="mesa-vazia-selo mx-auto grid size-12 place-items-center rounded-xl border border-linha text-tinta-apagada">
-
-<svg className="size-[22px]" viewBox="0 0 24 24" aria-hidden="true">
-<use href="icones.svg#blocks">
-
-</use>
-</svg>
-
-</span>
-
-<p className="mt-3 mb-0 font-titulo text-base  text-tinta">
-{"Arraste seus arquivos aqui"}
-</p>
-
-<p className="mt-1 mb-0 text-[0.8rem]  text-ambar">
-{"ou clique para escolher"}
-</p>
-
-<p className="mt-2 mb-0 text-[0.72rem] leading-relaxed text-tinta-apagada">
-{"DXF, PLT, SVG, PDF, PNG ou JPG. Quantidade no nome: "}
-<span className="font-mono">
-{"frente 5x.png"}
-</span>
-</p>
+<div id="fundo-status" className="fundo-status hidden" role="status">Removendo fundo <b /></div>
 
 </div>
 
-</div>
-
-
-
-<section id="encaixe-carregamento" className="encaixe-carregamento hidden" aria-live="polite" aria-busy="false">
-
-<div className="encaixe-loading-caixa">
-
-
-{/* O poço: as peças caem e vão fechando o risco. É decoração, e por isso
-    `aria-hidden` — quem não vê a tela recebe o andamento pelo texto e pela
-    barra, que ficam logo abaixo. */}
-<div className="encaixe-tetris" aria-hidden="true">
-<span >
-</span>
-<span >
-</span>
-<span >
-</span>
-<span >
-</span>
-<span >
-</span>
-<span >
-</span>
-<span >
-</span>
-</div>
-
-<div className="encaixe-loading-topo">
-
-<div className="encaixe-loading-copy">
-
-<span className="eyebrow" id="encaixe-loading-etapa">
-{"Calculando o encaixe"}
-</span>
-
-<strong id="encaixe-loading-titulo">
-{"Preparando as peças"}
-</strong>
-
-<p id="encaixe-loading-detalhe">
-{"Aguarde enquanto o sistema organiza o trabalho."}
-</p>
-
-</div>
-
-<div className="encaixe-loading-tempo">
-
-<span >
-{"Tempo"}
-</span>
-
-<strong id="encaixe-loading-tempo">
-{"0,0 s"}
-</strong>
-
-</div>
-
-</div>
-
-<div className="encaixe-loading-barra" role="progressbar" aria-label="Andamento do encaixe" aria-valuemin={0} aria-valuemax={100} aria-valuenow={0}>
-
-<span id="encaixe-loading-fill">
-
-</span>
-
-</div>
-
-<div className="encaixe-loading-rodape">
-
-<div className="encaixe-loading-infos">
-
-<span id="encaixe-loading-pecas">
-{"0 peças no trabalho"}
-</span>
-
-<span className="encaixe-prioridade-badge">
-{"Outras telas pausadas"}
-</span>
-
-</div>
-
-<button id="btn-parar-busca" className="btn btn-sm btn-finalizar" type="button" title="Encerra a procura e fica com o melhor encaixe achado até aqui">
-{"Finalizar"}
-</button>
-
-</div>
-
-</div>
-
-</section>
-
-</div>
-
-
-
-<div className="flex shrink-0 items-center gap-4 border-t border-linha bg-painel-suave px-3 py-1.5">
-
-<div className="encaixe-stats" id="encaixe-stats">
-
-</div>
-
-<button id="btn-exportar" className="btn primary ml-auto inline-flex h-11 items-center gap-2 px-6! text-[15px]!" type="button" title="PDF em tamanho real, para imprimir e cortar na medida certa" disabled>
-
-<svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
-<use href="icones.svg#file-down">
-
-</use>
-</svg>
-
-<span id="btn-exportar-rotulo">
-{"Exportar"}
-</span>
-
-</button>
+{/* As barras de rolagem da mesa, fora dela para não cobrir o tecido. A mesa
+    anda livre: ver "A CÂMERA", no controlador. */}
+<div className="mesa-barra" data-eixo="x" aria-hidden="true" />
+<div className="mesa-barra" data-eixo="y" aria-hidden="true" />
 
 </div>
 
@@ -438,6 +207,75 @@ export const Encaixe = memo(function Encaixe() { return <><div className="page h
 </div>
 
 </section>
+
+</div>
+
+{/* O rodapé vai de ponta a ponta, por baixo da lista e da mesa. */}
+<div className="encaixe-pe h-10 shrink-0 border-t border-linha bg-painel-suave">
+
+<div className="encaixe-stats" id="encaixe-stats">
+
+</div>
+
+{/* O ANDAMENTO, no meio do rodapé: a barra com o tempo e a porcentagem dentro,
+    e o Parar. O nome da etapa e o detalhe ficam para o leitor de tela e para o
+    `title` da barra. Ela está sempre à vista: parada no zero, enche e volta ao
+    zero, sem recado (pedido do dono, 2026-12-28). */}
+<section id="encaixe-carregamento" className="encaixe-carregamento parado" aria-busy="false">
+
+<div className="encaixe-loading-barra" role="progressbar" aria-label="Andamento do encaixe" aria-valuemin={0} aria-valuemax={100} aria-valuenow={0}>
+<span id="encaixe-loading-fill" />
+<span id="encaixe-loading-tempo">{"0,0 s"}</span>
+<strong id="encaixe-loading-titulo" aria-live="polite"></strong>
+<span id="encaixe-loading-pc">{"0%"}</span>
+</div>
+
+<button id="btn-parar-busca" className="btn btn-finalizar" type="button" title="Encerra a procura e fica com o melhor encaixe achado até aqui">
+{"Parar"}
+</button>
+
+</section>
+
+<div className="encaixe-pe-acoes">
+
+{RIP_LIGADO && <SaidaDoRip />}
+
+
+
+{/* Só com molde na lista (PLT ou DXF): o que o Exportar entrega. */}
+<select id="risco-formato" className="seletor-campo" aria-label="Arquivo do risco">
+<option value="plt">{"PLT, plotter"}</option>
+<option value="dxf">{"DXF, mesa de corte"}</option>
+<option value="pdf">{"PDF em tamanho real"}</option>
+</select>
+
+{RIP_LIGADO && (
+<button id="btn-ripar" className="btn inline-flex min-h-0! shrink-0 items-center gap-1.5 rounded-none! px-4! py-0! text-[13px]! shadow-none!" type="button" title="Separa as cores e gera o arquivo da impressora, com o perfil escolhido lá em cima" disabled>
+
+<svg className="size-[15px]" viewBox="0 0 24 24" aria-hidden="true">
+<use href="icones.svg#printer">
+
+</use>
+</svg>
+{"Ripar"}
+</button>
+)}
+
+<button id="btn-exportar" className="btn primary inline-flex min-h-0! shrink-0 items-center gap-1.5 rounded-none! px-4! py-0! text-[13px]! shadow-none!" type="button" title="PDF em tamanho real, para imprimir e cortar na medida certa" disabled>
+
+<svg className="size-[15px]" viewBox="0 0 24 24" aria-hidden="true">
+<use href="icones.svg#file-down">
+
+</use>
+</svg>
+
+<span id="btn-exportar-rotulo">
+{"Exportar"}
+</span>
+
+</button>
+
+</div>
 
 </div>
 
@@ -491,7 +329,7 @@ export const Encaixe = memo(function Encaixe() { return <><div className="page h
 <ol className="exportar-etapas">
 <li data-etapa="preparar" data-estado="pendente"><i aria-hidden="true"></i>{"Lendo as artes das peças"}<span className="exportar-etapa-pc"></span></li>
 <li data-etapa="enviar" data-estado="pendente"><i aria-hidden="true"></i>{"Enviando as artes"}<span className="exportar-etapa-pc"></span></li>
-<li data-etapa="montar" data-estado="pendente"><i aria-hidden="true"></i>{"Montando o PDF peça por peça"}<span className="exportar-etapa-pc"></span></li>
+<li data-etapa="montar" data-estado="pendente"><i aria-hidden="true"></i><span id="exportar-etapa-montar">{"Montando o PDF"}</span><span className="exportar-etapa-pc"></span></li>
 <li data-etapa="gravar" data-estado="pendente"><i aria-hidden="true"></i>{"Gravando o arquivo"}<span className="exportar-etapa-pc"></span></li>
 </ol>
 
@@ -513,6 +351,12 @@ export const Encaixe = memo(function Encaixe() { return <><div className="page h
 </div>
 
 <div className="ajustes-rodape">
+<button type="button" id="btn-exportar-cancelar" className="btn hidden">
+{"Cancelar"}
+</button>
+<button type="button" id="btn-exportar-pasta" className="btn hidden">
+{"Abrir a pasta"}
+</button>
 <button type="button" id="btn-exportar-fechar" className="btn primary hidden">
 {"Fechar"}
 </button>
@@ -520,6 +364,26 @@ export const Encaixe = memo(function Encaixe() { return <><div className="page h
 
 </div>
 
+</div>
+
+
+{/* A JANELA DA PEÇA: dois cliques no arquivo, na lista ou na mesa. O giro, a
+    medida, o contorno, o grupo e o tirar do encaixe moram aqui. Quem a enche é
+    `desenharJanelaDaPeca`, em producao/controlador.js. */}
+<div id="modal-peca" className="modal-fundo modal-animado hidden" role="dialog" aria-modal="true" aria-labelledby="modal-peca-titulo">
+<div className="modal modal-ajustes">
+<div className="ajustes-topo">
+<span className="ajustes-selo peca-janela-arte" aria-hidden="true"><img id="modal-peca-arte" alt="" /></span>
+<span className="ajustes-topo-texto">
+<h3 id="modal-peca-titulo">{"Peça"}</h3>
+<p id="modal-peca-medida">{""}</p>
+</span>
+<button type="button" id="btn-fechar-peca" className="ajustes-x" title="Fechar" aria-label="Fechar">
+<svg viewBox="0 0 24 24" aria-hidden="true"><use href="icones.svg#x" /></svg>
+</button>
+</div>
+<div id="modal-peca-corpo" className="ajustes-corpo" />
+</div>
 </div>
 
 
@@ -564,6 +428,26 @@ export const Encaixe = memo(function Encaixe() { return <><div className="page h
 </div>
 
 <div className="ajustes-corpo">
+
+{/* A QUANTIDADE PARA TODOS os arquivos, na hora de encaixar. Vazia, cada um
+    fica com a dele (a da lista ou a do nome do arquivo). */}
+<label className="campo-medida" title="Vale para todos os arquivos. Vazio = cada um fica com a quantidade da lista.">
+
+<span className="campo-rotulo">
+{"Quantidade de cada"}
+</span>
+
+<span className="campo-caixa">
+
+<input type="number" id="encaixe-qtd-todas" min="1" step="1" placeholder="A da lista" />
+
+<span className="campo-unidade">
+{"cópias"}
+</span>
+
+</span>
+
+</label>
 
 {/* Largura e os dois espaçamentos na MESMA linha, em três colunas iguais. */}
 <div className="campo-trio">
@@ -829,8 +713,8 @@ export const Encaixe = memo(function Encaixe() { return <><div className="page h
 
 </span>
 
-<span className="campo-dica">
-{"Recomendado: 5 a 8,3 min"}
+<span className="campo-dica" id="encaixe-tempo-dica">
+{"Recomendado: 5 min"}
 </span>
 
 </label>
@@ -850,7 +734,7 @@ export const Encaixe = memo(function Encaixe() { return <><div className="page h
 
 </use>
 </svg>
-{"\n                  Optmizar\n                "}
+{"Optmizar"}
 </button>
 
 </div>

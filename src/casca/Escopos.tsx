@@ -3,8 +3,8 @@
  * O QUE O PLANO LIBERA — e as telas que ele não libera
  * ===========================================================================
  *
- * Os Moldes e o Extrator não valem para todo mundo: são vendidos à parte, e
- * quem está no Mensal Encaixe encaixa, otimiza e exporta sem eles. A separação
+ * O Digitalizar não vale para todo mundo: é vendido à parte, e quem está no
+ * Mensal Encaixe encaixa, otimiza e exporta sem ele. A separação
  * mora no catálogo, no servidor (`domain/plans.ts`), e chega aqui pronta —
  * esta pasta não decide nada, só obedece.
  *
@@ -75,8 +75,8 @@ export function useForaDoPlano(tela: Pick<Tela, "escopo">): boolean {
  * O miolo da tela, ou o aviso de que ela não está no plano.
  *
  * Fica entre a rota e o componente para a tela não precisar saber que existe
- * plano: `Moldes.tsx` continua sendo uma tela de moldes, e não uma tela de
- * moldes que às vezes é um aviso de venda.
+ * plano: `Digitalizar.tsx` continua sendo a tela dele, e não uma tela
+ * que às vezes é um aviso de venda.
  */
 export function ComEscopo({ tela, children }: { tela: Tela; children: ReactNode }) {
   const fora = useForaDoPlano(tela);
@@ -88,31 +88,24 @@ export function ComEscopo({ tela, children }: { tela: Tela; children: ReactNode 
  * As partes que se compram pela tela trancada (ver `ForaDoPlano`). O menu as
  * mostra com o cadeado em vez de escondê-las: a tela trancada é a vitrine.
  */
-export const VENDIDOS_A_PARTE: ReadonlySet<string> = new Set(["moldes", "extrator"]);
+export const VENDIDOS_A_PARTE: ReadonlySet<string> = new Set(["moldes"]);
 
 /** O que cada escopo é, em uma frase — é o que o aviso diz que falta. */
 const O_QUE_E: Record<NonNullable<Tela["escopo"]>, string> = {
-  moldes:
-    "Os Moldes guardam a modelagem da produção, o Digitalizar tira o molde de uma foto e a Montagem dá nome às peças, piques e tamanhos.",
-  extrator:
-    "O Extrator separa da foto da camisa cada logo, texto e estampa, em vetor ou PNG grande.",
+  moldes: "O Digitalizar tira o molde de uma foto, na medida que você informar, e manda as peças para o Encaixe.",
 };
 
-/** O nome da parte no botão de comprar: as três telas dos Moldes são uma compra só. */
+/** O nome da parte no botão de comprar. */
 const NO_BOTAO: Partial<Record<NonNullable<Tela["escopo"]>, string>> = {
-  moldes: "Quero os Moldes",
-  extrator: "Quero o Extrator",
+  moldes: "Quero o Digitalizar",
 };
 
 /**
- * O VÍDEO DO QUE FALTA. Os Moldes mostram as duas telas gravadas para o site —
- * o Digitalizar e a Montagem —, começando pela que a pessoa clicou. O Extrator
- * ainda não tem vídeo: vai o ícone dele.
+ * O VÍDEO DO QUE FALTA: a tela gravada para o site.
  */
 const VIDEOS: Partial<Record<NonNullable<Tela["escopo"]>, { nome: string; rotulo: string }[]>> = {
   moldes: [
     { nome: "digitalizar", rotulo: "Digitalizar" },
-    { nome: "montagem", rotulo: "Montagem" },
   ],
 };
 
@@ -136,8 +129,8 @@ const reais = (centavos: number) =>
  * O aviso. Diz o que falta, mostra, e vende ali mesmo.
  *
  * Quem chega aqui não errou nada: escolheu um plano que não inclui esta
- * parte. Desde 2026-10-27 o Mensal Encaixe compra o Extrator ou os Moldes daqui
- * (+R$ 100 cada, ver `TROCAS_DE_PLANO`, no backend): o pagamento abre no
+ * parte. Desde 2026-10-27 o Mensal Encaixe compra o que falta daqui
+ * (ver `TROCAS_DE_PLANO`, no backend): o pagamento abre no
  * navegador, e a tela pergunta de poucos em poucos segundos se já caiu — caiu,
  * a sessão relê o acesso e a tela destranca sozinha. O preço vem do servidor;
  * aqui nada é calculado.
@@ -218,16 +211,11 @@ function ForaDoPlano({ tela }: { tela: Tela }) {
     });
   }, [checkout]);
 
-  // A oferta desta parte é a mais barata que a traz. A "de tudo" é a que traz
-  // também a outra parte vendida à parte — o Mensal, que tem o programa inteiro.
+  // A oferta desta parte é a mais barata que a traz.
   const queTrazem = (trocas?.ofertas ?? [])
     .filter((o) => escopo && o.escopos.includes(escopo))
     .sort((a, b) => a.precoCentavos - b.precoCentavos);
   const principal = queTrazem[0] ?? null;
-  const completa =
-    queTrazem.find(
-      (o) => o !== principal && o.escopos.includes("moldes") && o.escopos.includes("extrator"),
-    ) ?? null;
 
   const videos = escopo ? (VIDEOS[escopo] ?? []) : [];
   const ordem = [...videos].sort(
@@ -327,17 +315,6 @@ function ForaDoPlano({ tela }: { tela: Tela }) {
                       ? "Abrindo o pagamento…"
                       : (escopo && NO_BOTAO[escopo]) || `Quero ${rotulo}`}
                   </Botao>
-                  {completa && (
-                    <Botao
-                      tamanho="grande"
-                      disabled={ocupado !== null}
-                      onClick={() => comprar(completa)}
-                    >
-                      {ocupado === completa.id
-                        ? "Abrindo o pagamento…"
-                        : `O programa inteiro por ${reais(completa.precoCentavos)}`}
-                    </Botao>
-                  )}
                 </div>
               )}
               {erro && <p className="m-0 text-[13px] text-[var(--danger)]">{erro}</p>}

@@ -10,7 +10,7 @@
  *
  *   - o botão grande no meio quando está parado;
  *   - a barra embaixo, que some enquanto o vídeo corre e volta com o mouse;
- *   - a linha do tempo com os CAPÍTULOS marcados (o "Como usar o Encaixe"
+ *   - a linha do tempo com os CAPÍTULOS marcados (o antigo "Como usar o Encaixe"
  *     tem seis), e o nome do capítulo e o tempo no balão ao passar o mouse;
  *   - voltar e avançar 10 s, velocidade, som e tela cheia;
  *   - o teclado: espaço ou K para tocar, ← e → para andar 5 s, M para o som,

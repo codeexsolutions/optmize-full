@@ -69,6 +69,7 @@ const LEVAR = [
   "package.json",
   "dist",       // o painel, compilado pelo Vite
   "estatico",   // o sprite de ícones, o wasm do encaixe, as fontes e os vídeos
+  "motor",      // o motor de exportar e ripar (ver empacotar/motor.js)
   "node_modules",
 ];
 
@@ -97,32 +98,6 @@ function podarPrebuilds(pasta) {
   const daqui = `${process.platform}-${process.arch}.node`;
   for (const arquivo of fs.readdirSync(prebuilds)) {
     if (arquivo !== daqui) fs.rmSync(path.join(prebuilds, arquivo), { force: true });
-  }
-}
-
-/**
- * O mesmo peso morto do `podarPrebuilds`, e numa escala outra.
- *
- * O `onnxruntime-node` — quem roda as redes do Extrator (ver
- * `servidor/extrator-*.js`) — traz o runtime compilado para as três plataformas e
- * as duas arquiteturas de cada uma: 289 MB, em `bin/napi-v6/<sistema>/<arco>/`.
- * Fica o desta máquina. Os outros 244 MB são o runtime do ONNX para macOS e
- * Linux dentro de um instalador que só existe para Windows, e que sozinhos
- * pesam mais do que o resto do programa e o Node embutido somados.
- */
-function podarOnnx(pasta) {
-  const bin = path.join(pasta, "onnxruntime-node", "bin", "napi-v6");
-  if (!fs.existsSync(bin)) return;
-
-  for (const sistema of fs.readdirSync(bin)) {
-    const dentro = path.join(bin, sistema);
-    if (sistema !== process.platform) {
-      fs.rmSync(dentro, { recursive: true, force: true });
-      continue;
-    }
-    for (const arco of fs.readdirSync(dentro)) {
-      if (arco !== process.arch) fs.rmSync(path.join(dentro, arco), { recursive: true, force: true });
-    }
   }
 }
 
@@ -472,7 +447,6 @@ if (refeito) {
     fs.rmSync(path.join(DESTINO, "node_modules", sobra), { recursive: true, force: true });
   }
   podarPrebuilds(path.join(DESTINO, "node_modules"));
-  podarOnnx(path.join(DESTINO, "node_modules"));
   podarDesenvolvimento(path.join(DESTINO, "node_modules"));
 }
 

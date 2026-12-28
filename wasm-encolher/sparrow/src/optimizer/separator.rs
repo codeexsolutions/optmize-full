@@ -90,7 +90,12 @@ impl Separator {
             let initial_strike_loss = self.ct.get_total_loss();
             debug!("[SEP] [s:{n_strikes},i:{n_iter}]     init_l: {}",FMT().fmt2(initial_strike_loss));
 
-            while n_iter_no_improvement < self.config.iter_no_imprv_limit {
+            // [Optmize] O prazo também aqui dentro (2026-11-18). No original só o
+            // laço das tentativas (`strike`) olhava o `term`: passado o prazo, uma
+            // tentativa ainda rodava até `iter_no_imprv_limit` iterações sem ganho.
+            // No nativo, com os workers em paralelo, isso é rápido; em wasm32 (uma
+            // thread) e com o encaixe denso, medido no DTF: 1,4 s além do pedido.
+            while n_iter_no_improvement < self.config.iter_no_imprv_limit && !term.kill() {
                 let (loss_before, w_loss_before) = (self.ct.get_total_loss(), self.ct.get_total_weighted_loss(),);
                 sep_stats += self.move_items_multi();
                 let (loss, w_loss) = (self.ct.get_total_loss(), self.ct.get_total_weighted_loss(),);

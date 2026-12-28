@@ -3,7 +3,7 @@
  * ROTAS — a tabela das telas
  * ===========================================================================
  *
- * Uma tela é uma linha aqui e mais nada: o menu lateral, o cabeçalho e o
+ * Uma tela é uma linha aqui e mais nada: as abas do alto, o cabeçalho e o
  * miolo saem todos desta tabela. Era assim no `interface.js` da tela antiga e
  * continua sendo — foi a melhor ideia daquele arquivo e ela sobreviveu à
  * mudança de arquitetura.
@@ -18,7 +18,7 @@
  * ---------------------------------------------------------------------------
  *
  * Sobrou um grupo que aparece no menu, **Produção**: o molde e o trabalho —
- * a biblioteca, o molde tirado da foto, o projeto do cliente e o encaixe no
+ * o molde tirado da foto, o projeto do cliente e o encaixe no
  * tecido. **Relatórios** guarda só as telas do pé da barra, que ficam fora do
  * menu. Houve um terceiro, **Impressão** (a central das impressoras, os
  * Pedidos, as Máquinas e o WhatsApp), que saiu do programa em 2026-10-27 junto
@@ -32,7 +32,7 @@
  * quem usa: o que sai dele é um molde, e molde é Produção.
  *
  * O grupo não entra no endereço. A rota continua sendo só o nome da tela
- * (`/moldes`), então mudar uma tela de grupo não quebra link guardado.
+ * (`/encaixe`), então mudar uma tela de grupo não quebra link guardado.
  */
 
 import { lazy, type ComponentType } from "react";
@@ -57,21 +57,21 @@ import { useLocation } from "react-router-dom";
  */
 /** O lugar da tela do Encaixe na rota: quem a desenha é o `<Producao/>`. */
 const DoEditor = () => null;
-
-const Moldes = lazy(() => import("./telas/Moldes").then((m) => ({ default: m.Moldes })));
 const Projetos = lazy(() => import("./telas/Projetos").then((m) => ({ default: m.Projetos })));
 const Digitalizar = lazy(() => import("./telas/Digitalizar").then((m) => ({ default: m.Digitalizar })));
-const Montagem = lazy(() => import("./telas/Montagem").then((m) => ({ default: m.Montagem })));
-const Extrator = lazy(() => import("./telas/Extrator").then((m) => ({ default: m.Extrator })));
 const Reposicao = lazy(() => import("./telas/Reposicao").then((m) => ({ default: m.Reposicao })));
-const Vetorizar = lazy(() => import("./telas/Vetorizar").then((m) => ({ default: m.Vetorizar })));
+const Corte = lazy(() => import("./telas/Corte").then((m) => ({ default: m.Corte })));
 const Sobre = lazy(() => import("./telas/Sobre").then((m) => ({ default: m.Sobre })));
 const Conta = lazy(() => import("./telas/Conta").then((m) => ({ default: m.Conta })));
 const Painel = lazy(() => import("./telas/Painel").then((m) => ({ default: m.Painel })));
 
+/** Traz as telas do menu antes do primeiro clique nelas. */
+export const adiantarTelas = () => Promise.all([
+  import("./telas/Reposicao"), import("./telas/Projetos"), import("./telas/Digitalizar"), import("./telas/Corte"),
+]);
+
 export type NomeDeTela =
-  | "moldes" | "projetos" | "encaixe" | "digitalizar" | "montagem" | "extrator"
-  | "reposicao" | "vetorizar"
+  | "projetos" | "encaixe" | "digitalizar" | "reposicao" | "corte"
   // As duas do PÉ da barra. Não pertencem a assunto nenhum da lista: são o
   // programa falando de si mesmo e da conta, não trabalho de produção.
   | "sobre" | "conta"
@@ -93,7 +93,7 @@ export interface Tela {
   nome: NomeDeTela;
   /** Em que parte do menu ela mora. Não aparece no endereço. */
   grupo: NomeDeGrupo;
-  /** O nome curto: menu lateral e título do cabeçalho. */
+  /** O nome curto: aba do alto e título do cabeçalho. */
   rotulo: string;
   /** A linha de apoio embaixo do rótulo, no menu. */
   apoioMenu: string;
@@ -101,12 +101,6 @@ export interface Tela {
   apoioTopo: string;
   /** Referência ao sprite: `icones.svg#nome-do-icone`. */
   icone: string;
-  /**
-   * O vídeo de COMO USAR a tela (`casca/ComoUsar.tsx`): o botão no item do
-   * menu e na própria tela só existe quando ele existe. `feminino` é para a
-   * frase — "como usar a Montagem", "como usar o Encaixe".
-   */
-  comoUsar?: { video: string; feminino?: boolean; capitulos?: { titulo: string; inicio: number }[] };
   /**
    * A tela existe, tem endereço e cabeçalho — mas não aparece no menu: quem
    * a abre é outro botão (o pé da barra, o botão do painel do dono).
@@ -121,24 +115,23 @@ export interface Tela {
    * Quem confere é `casca/Escopos.tsx`, entre a rota e o componente — a tela
    * não precisa saber que existe plano.
    *
-   * Desde 2026-09-28 o Mensal é só o Encaixe e a Galeria (que não têm
-   * escopo): `moldes` tranca Moldes, Digitalizar e Montagem, `extrator` o
-   * Extrator (desde 2026-10-27). Os nomes são os do servidor
+   * O Digitalizar e o Corte têm: `moldes` é o nome dele no servidor
    * (`ALL_SCOPES`, em optmize-backend/src/domain/plans.ts).
    */
   escopo?: Escopo;
   Componente: ComponentType;
 }
 
-/** Os escopos que trancam tela — o nome é o do servidor. */
-export type Escopo = "moldes" | "extrator";
+/** O escopo que tranca tela — o nome é o do servidor. */
+export type Escopo = "moldes";
 
 export const TELAS: readonly Tela[] = [
   // ------------------------------------------------------------- Produção
   /*
    * ENCAIXE, REPOSIÇÃO E GALERIA PRIMEIRO (pedido do dono, 2026-10-27): é o
-   * que todo plano tem, e o Mensal Encaixe só tem isso. Moldes, Digitalizar,
-   * Montagem e Extrator vêm depois — para quem não comprou, com o cadeado.
+   * que todo plano tem. O Digitalizar vem depois — para quem não comprou, com
+   * o cadeado. Moldes, Montagem, Extrator e Vetora saíram do programa em
+   * 2026-12-27, a pedido do dono.
    */
   {
     nome: "encaixe",
@@ -147,18 +140,6 @@ export const TELAS: readonly Tela[] = [
     apoioMenu: "Aproveitamento do tecido",
     apoioTopo: "Otimize o uso do tecido e prepare arquivos para impressão.",
     icone: "icones.svg#blocks",
-    // Os capítulos saem de brag-output-2026-10-27-como-usar/composicoes/*/capitulos.json.
-    comoUsar: {
-      video: "video/como-usar-encaixe.mp4",
-      capitulos: [
-        { titulo: "A produção", inicio: 0 },
-        { titulo: "O nome manda", inicio: 20.262 },
-        { titulo: "A cor não muda", inicio: 37.062 },
-        { titulo: "Optmizar", inicio: 48.25 },
-        { titulo: "O encaixe", inicio: 62.572 },
-        { titulo: "O resultado", inicio: 82.455 },
-      ],
-    },
     Componente: DoEditor,
   },
   {
@@ -174,7 +155,6 @@ export const TELAS: readonly Tela[] = [
     apoioMenu: "Refazer peças de um trabalho",
     apoioTopo: "Cada encaixe exportado fica guardado aqui: escolha as peças que precisam sair de novo e mande ao Encaixe.",
     icone: "icones.svg#rotate-ccw",
-    comoUsar: { video: "video/reposicao.mp4", feminino: true },
     Componente: Reposicao,
   },
   {
@@ -190,90 +170,35 @@ export const TELAS: readonly Tela[] = [
     Componente: Projetos,
   },
   {
-    nome: "moldes",
-    grupo: "producao",
-    rotulo: "Moldes",
-    apoioMenu: "Modelagem da produção",
-    apoioTopo: "Centralize moldes, tamanhos e estampas da produção.",
-    icone: "icones.svg#shapes",
-    escopo: "moldes",
-    Componente: Moldes,
-  },
-  {
     /*
-     * Logo depois de Moldes, e não no fim do grupo: é daqui que um molde
-     * NASCE quando não existe arquivo dele, só a peça em cima da mesa. Quem
-     * chega ao menu sem o molde pronto lê as duas primeiras linhas e já sabe
-     * por onde entrar.
+     * O molde que NASCE da foto, quando não existe arquivo dele. O que sai
+     * daqui vai direto para a lista do Encaixe.
      */
     nome: "digitalizar",
     grupo: "producao",
     rotulo: "Digitalizar",
     apoioMenu: "Molde a partir da foto",
-    apoioTopo: "Mande a imagem do molde e tire o risco dele, na medida que você informar.",
+    apoioTopo: "Mande a imagem do molde, tire o risco dele na medida que você informar e leve ao Encaixe.",
     icone: "icones.svg#scan-line",
-    // Digitalizar é o jeito de CRIAR molde: vai junto da biblioteca.
     escopo: "moldes",
-    comoUsar: { video: "video/digitalizar.mp4" },
     Componente: Digitalizar,
   },
   {
     /*
-     * Logo depois de Digitalizar, porque é para onde ele leva: a foto vira
-     * risco lá, e o risco vira MOLDE aqui — peça com nome, pique, fio e
-     * margem, pronto para a estante e para o Encaixe. Fica no menu (e não
-     * como porta, feito Máquinas) porque é lugar de trabalho: qualquer molde
-     * da estante, inclusive de DXF, é montado aqui, e a graduação (parte 2)
-     * vai morar aqui também.
+     * O CORTE TÊXTIL (2026-12-28): ordem, plano de enfesto, risco e consumo.
+     * Usa o escopo do Digitalizar até o Corte ter o dele no servidor.
+     * Fora do menu (pedido do dono, 2026-12-28): o PLT solto no Encaixe é que
+     * vira risco (ver `producao/risco.js`).
      */
-    nome: "montagem",
+    nome: "corte",
     grupo: "producao",
-    rotulo: "Montagem",
-    apoioMenu: "Peças, marcações e tamanhos",
-    apoioTopo: "Dê nome às peças, marque piques, fio e margem, e mande o molde ao Encaixe.",
-    icone: "icones.svg#layers",
-    // Mexe nos moldes da estante: mesma tranca de Moldes e Digitalizar.
+    foraDoMenu: true,
+    rotulo: "Corte",
+    apoioMenu: "Enfesto e risco de corte",
+    apoioTopo: "Da ordem por cor e tamanho ao plano de enfesto, ao risco e ao consumo do tecido.",
+    icone: "icones.svg#scissors",
     escopo: "moldes",
-    comoUsar: { video: "video/montagem.mp4", feminino: true },
-    Componente: Montagem,
-  },
-  {
-    /*
-     * Depois da Montagem e antes da Galeria: os três de cima começam numa
-     * foto ou num molde e terminam num MOLDE; este começa na foto e termina
-     * na ARTE — cada logo, texto e estampa separados, em vetor ou PNG grande.
-     * Ver docs/superpowers/specs/2026-10-06-extrator-design.md.
-     *
-     * Trancado desde 2026-10-26: o Mensal Encaixe é só o Encaixe, a
-     * Reposição e a Galeria. Desde 2026-10-27 pelo escopo próprio,
-     * `extrator`, e não mais por `moldes`: o Extrator e os Moldes são
-     * vendidos à parte (ver `ForaDoPlano`, em casca/Escopos.tsx). Todo plano
-     * que tinha `moldes` ganhou `extrator` no servidor.
-     */
-    nome: "extrator",
-    grupo: "producao",
-    rotulo: "Extrator",
-    apoioMenu: "A arte separada da foto",
-    apoioTopo: "Mande a foto da camisa e receba cada logo, texto e estampa separados, em vetor ou PNG grande.",
-    icone: "icones.svg#wand-sparkles",
-    escopo: "extrator",
-    Componente: Extrator,
-  },
-  {
-    /*
-     * Logo depois do Extrator: os dois transformam imagem em arte. O Extrator
-     * separa o que está numa FOTO; o Vetorizar pega uma imagem que já é arte
-     * (logo, estampa, arquivo de cliente em PNG ou JPG) e devolve o vetor,
-     * com o motor próprio do programa (`src/motores/vetorizador`) e a IA de
-     * ampliação na entrada. Sem escopo: aberto a todos os planos.
-     */
-    nome: "vetorizar",
-    grupo: "producao",
-    rotulo: "Vetora",
-    apoioMenu: "A imagem vira vetor",
-    apoioTopo: "Mande um PNG ou JPG — logo, estampa, arte de cliente — e receba o vetor em SVG ou PDF, com IA para limpar e ampliar.",
-    icone: "icones.svg#pen-tool",
-    Componente: Vetorizar,
+    Componente: Corte,
   },
 
   /*

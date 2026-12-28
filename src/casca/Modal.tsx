@@ -28,6 +28,7 @@
 import { useEffect, type ReactNode } from "react";
 import { Icone } from "./Icone";
 import { useCliqueNoVeu } from "./cliqueNoVeu";
+import { useSaidaAnimada } from "./saidaAnimada";
 
 interface Props {
   aberto: boolean;
@@ -49,19 +50,23 @@ interface Props {
   children: ReactNode;
 }
 
-export function Modal({ aberto, aoFechar, titulo, subtitulo, icone, rodape, largura = 440, cheio = false, children }: Props) {
+/** A caixa só existe aberta: é ao ser desmontada que ela anima a saída. */
+export function Modal({ aberto, ...resto }: Props) {
+  return aberto ? <Caixa {...resto} /> : null;
+}
+
+function Caixa({ aoFechar, titulo, subtitulo, icone, rodape, largura = 440, cheio = false, children }: Omit<Props, "aberto">) {
   const veu = useCliqueNoVeu(aoFechar);
+  const raiz = useSaidaAnimada<HTMLDivElement>(".modal-caixa");
   useEffect(() => {
-    if (!aberto) return;
     const noEsc = (evento: KeyboardEvent) => { if (evento.key === "Escape") aoFechar(); };
     window.addEventListener("keydown", noEsc);
     return () => window.removeEventListener("keydown", noEsc);
-  }, [aberto, aoFechar]);
-
-  if (!aberto) return null;
+  }, [aoFechar]);
 
   return (
     <div
+      ref={raiz}
       {...veu}
       className="fixed inset-0 z-90 flex items-center justify-center bg-black/60 p-4 backdrop-blur-md animar-entrada"
     >

@@ -3,15 +3,8 @@
  * A PORTA — a moldura de quem ainda não entrou
  * ===========================================================================
  *
- * Duas colunas no computador: a marca, o rolo de moldes e o que o programa faz à
- * esquerda, o cartão à direita. É o desenho do painel web
- * (`layouts/AuthLayout.tsx`, no outro repositório), com a rede animada no
- * fundo da coluna da esquerda.
- *
- * O ROLO DE MOLDES (`RoloDeMoldes3D.tsx`, em Three.js) é a abertura do site:
- * um encaixe de camisas desenhado em linha, passando devagar sob o cabeçote.
- * Veio no lugar da impressora 3D (2026-10-21). Fica por cima da rede, com
- * fundo transparente, entre a marca e as vantagens.
+ * Grafite, o risco de uma camiseta bem apagado e um cartão redondo por cima (a marca
+ * está na barra da janela). Pedido do dono, 2026-12-27.
  *
  * Há várias telas antes de entrar — login, cadastro, senha, espera — e todas
  * usam esta moldura. O que muda entre elas é só o miolo do cartão
@@ -19,8 +12,6 @@
  */
 
 import {
-  lazy,
-  Suspense,
   useId,
   useState,
   type ButtonHTMLAttributes,
@@ -29,161 +20,46 @@ import {
 } from "react";
 
 import { Icone } from "../casca/Icone";
-import { PostDoCaso } from "./PostDoCaso";
-import { RedeAnimada } from "./RedeAnimada";
-
-/*
-  O THREE.JS SÓ CHEGA COM A PORTA. São centenas de KB que nenhuma outra tela
-  usa; carregado sob demanda, o programa não paga por ele depois de entrar.
-*/
-const RoloDeMoldes3D = lazy(() => import("./RoloDeMoldes3D").then((m) => ({ default: m.RoloDeMoldes3D })));
-
+import { RiscoDeMoldes } from "./RiscoDeMoldes";
 
 export function Porta({
   children,
   rodape,
   consumido = false,
+  grande = false,
 }: {
   /**
    * O cartão se desfaz: encolhe, desfoca e some, enquanto a entrada no
    * programa acende por cima (ver `telas/Entrada.tsx`).
    */
   consumido?: boolean;
+  /** O cartão do login: três campos só, desenhados maiores. */
+  grande?: boolean;
   /** O miolo do cartão. */
   children: ReactNode;
   /** O pé do cartão, debaixo de um traço. */
   rodape?: ReactNode;
 }) {
   return (
-    <div className="porta grid h-screen w-full overflow-hidden bg-fundo font-texto text-tinta antialiased tela:grid-cols-[1.05fr_1fr]">
-      {/*
-        A COLUNA DA ESQUERDA some abaixo de 801px (`tela:`): numa janela
-        estreita ela empurraria o cartão para fora da vista, e o cartão é a
-        única coisa aqui que alguém precisa alcançar.
-      */}
-      <aside className="relative hidden flex-col overflow-hidden border-r border-linha p-12 tela:flex">
-        {/*
-          O fundo da coluna: o mesmo par de camadas da barra lateral — um
-          brilho âmbar no alto à esquerda sobre um degradê vertical. Nenhum hex:
-          tudo sai dos tokens, então trocar a cor da marca leva esta tela junto.
-        */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_50%_at_0%_0%,var(--accent-soft)_0%,transparent_60%),linear-gradient(178deg,var(--card-bg)_0%,var(--sidebar-bg)_45%,var(--bg)_100%)]"
-        />
-        {/*
-          A REDE, POR CIMA DO DEGRADÊ E POR BAIXO DE TUDO O MAIS — o fundo do
-          login do Flow em laranja. A 60 quadros e com parada longa: é a
-          primeira tela que alguém vê, e a 20 o movimento lia como travado.
-        */}
-        <RedeAnimada className="absolute inset-0 z-0" quadrosPorSegundo={60} pararAposMs={60000} />
+    <div className="porta relative h-screen w-full overflow-hidden font-texto antialiased">
+      <RiscoDeMoldes />
 
-        {/*
-          O ROLO DE MOLDES OCUPA A COLUNA INTEIRA (pedido do dono, 2026-10-21):
-          por cima da rede e por baixo dos textos, que vêm depois no HTML. Ele
-          some nas bordas pela máscara (`.rolo-de-moldes-3d`), então a marca no
-          alto e as vantagens embaixo continuam legíveis.
-        */}
-        <Suspense fallback={null}>
-          <RoloDeMoldes3D className="pointer-events-none absolute inset-0 z-0" />
-        </Suspense>
-
-        <div className="relative flex items-center gap-3">
-          {/* O halo que respira atrás da marca, como no painel web. */}
-          <span className="relative grid shrink-0 place-items-center">
-            <span
-              aria-hidden="true"
-              className="porta-pulsa pointer-events-none absolute -inset-3 rounded-full bg-ambar blur-xl"
-            />
-            <img
-              src={`${import.meta.env.BASE_URL}icone.png`}
-              alt=""
-              className="relative size-10 rounded-[10px]"
-            />
-          </span>
-          <span className="font-titulo text-[20px] ">
-            <span className="text-tinta-fraca">CodeEx </span>
-            <span className=" text-ambar">Optmize</span>
-          </span>
-        </div>
-
-        {/*
-          A PROVA, EM FORMA DE POST (pedido do dono, 2026-10-27): os trabalhos
-          reais da produção, um por quadro (ver `PostDoCaso.tsx`). Ocupa o vão
-          entre a marca e o rodapé e fica no MEIO dele, nos dois sentidos: é a
-          primeira coisa que o olho acha na coluna.
-        */}
-        <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center pt-8 pb-6">
-          <h2 className="mt-0 mb-6 max-w-[460px] text-center font-titulo text-[24px] leading-[1.15] text-tinta">
-            Quanto tecido o seu encaixe
-            <br />
-            <span className="text-ambar">está deixando na mesa?</span>
-          </h2>
-          <PostDoCaso />
-        </div>
-
-        {/*
-          A versão fica na porta porque quem liga para o suporte quase nunca
-          está DENTRO do programa: está parado nesta tela.
-        */}
-        <p className="relative mt-2 mb-0 text-[11.5px] text-tinta-apagada">
-          © {new Date().getFullYear()} Optmize · CodeEx Solutions
-          <span className="font-mono text-tinta-apagada/60"> · v{__VERSAO__}</span>
-        </p>
-      </aside>
-
-      {/*
-        A MESA: a coluna do cartão é a bancada onde a folha cai, com a grade
-        de centímetros de uma base de corte bem apagada por baixo. Saíram os
-        brilhos desfocados — eram o que dava à porta cara de modelo pronto.
-      */}
-      <div className="porta-mesa relative flex h-full w-full justify-center overflow-y-auto px-6 py-8">
-
+      <div className="relative flex h-full w-full justify-center overflow-y-auto px-6 py-8">
         {/*
           `my-auto`, E NÃO `items-center`: centrado pelo `items-center`, um
           cartão mais alto que a janela (o cadastro) tem o TOPO CORTADO, e a
-          rolagem não alcança o que ficou acima do zero. A margem automática
-          cede, e a tela rola inteira.
+          rolagem não alcança o que ficou acima do zero.
         */}
-        <div className={`${consumido ? "consumido" : "entrada-sobe"} porta-cartao relative z-10 my-auto w-full max-w-[480px]`}>
-          {/* No computador a marca já está na coluna ao lado; aqui repetiria. */}
-          <div className="mb-6 flex flex-col items-center gap-3 tela:hidden">
-            <span className="relative grid place-items-center">
-              <span
-                aria-hidden="true"
-                className="porta-pulsa pointer-events-none absolute -inset-4 rounded-full bg-ambar blur-2xl"
-              />
-              <img
-                src={`${import.meta.env.BASE_URL}icone.png`}
-                alt=""
-                className="relative size-14 rounded-xl"
-              />
-            </span>
-            <h1 className="m-0 font-titulo text-2xl ">
-              <span className=" text-tinta-fraca">CodeEx </span>
-              <span className=" text-ambar">Optmize</span>
-            </h1>
-          </div>
-
-          {/*
-            A FOLHA QUE SAIU DA IMPRESSORA. Superfície chapada, sem vidro;
-            as marcas de corte nos quatro cantos, por fora, e a tira de
-            conferência de cor descendo pela margem esquerda — a mesma que
-            sai na beira do papel de sublimação. Ver `estilo/entrada.css`.
-          */}
+        <div className={`${consumido ? "consumido" : "entrada-sobe"} porta-cartao my-auto w-full ${grande ? "grande max-w-[420px]" : "max-w-[480px]"}`}>
           <div className="porta-folha">
-            <span aria-hidden="true" className="porta-corte porta-corte-1" />
-            <span aria-hidden="true" className="porta-corte porta-corte-2" />
-            <span aria-hidden="true" className="porta-corte porta-corte-3" />
-            <span aria-hidden="true" className="porta-corte porta-corte-4" />
-            <span aria-hidden="true" className="porta-tira">
-              <i /><i /><i /><i /><i /><i /><i />
-            </span>
-            <div className="py-9 pr-9 pl-16">{children}</div>
-            {rodape && <div className="porta-folha-pe py-4 pr-9 pl-16">{rodape}</div>}
+            <div className="p-7">{children}</div>
+            {rodape && <div className="porta-folha-pe px-7 py-4">{rodape}</div>}
           </div>
         </div>
       </div>
+
+      {/* Quem liga para o suporte quase sempre está parado nesta tela. */}
+      <span className="absolute bottom-3 left-4 text-[11.5px] text-tinta-apagada">Versão {__VERSAO__}</span>
     </div>
   );
 }
@@ -226,16 +102,14 @@ export function mascararDocumento(texto: string): string {
  * O CAMPO DA FOLHA — uma caixa com o rótulo DENTRO, em cima do que se digita,
  * e, na senha, o olho.
  *
- * Era a linha de uma ficha, com um ícone à esquerda de cada campo. O ícone
- * saiu (`icone` fica no tipo para quem ainda o passa, e não desenha nada): três
- * desenhos dizendo "documento, envelope, cadeado" ao lado de rótulos que já
- * dizem isso é enfeite. A caixa inteira é clicável e acende em laranja no foco.
+ * O ícone (`icone`) fica à esquerda, em linha fina, e acende junto com o
+ * rótulo quando o campo está em uso. A caixa inteira é clicável e acende em laranja no foco.
  *
  * `senha` liga o olho e cuida do `type` sozinho. Todo o resto vai direto para o `<input>`.
  */
 export function Campo({
   rotulo,
-  icone: _icone,
+  icone,
   senha = false,
   dica,
   acessorio,
@@ -244,7 +118,6 @@ export function Campo({
   ...props
 }: {
   rotulo: string;
-  /** Não desenha mais nada — ver acima. */
   icone?: string;
   senha?: boolean;
   /** Uma regra curta debaixo do campo ("Ao menos 8 caracteres"). */
@@ -264,12 +137,13 @@ export function Campo({
         A caixa toda leva ao campo: o clique no rótulo ou na borda cai no
         `<input>`, que é onde a pessoa queria escrever.
       */}
-      <div className="porta-campo" onMouseDown={(e) => {
+      <div className={`porta-campo${icone ? " com-icone" : ""}`} onMouseDown={(e) => {
         if (e.target === e.currentTarget) {
           e.preventDefault();
           document.getElementById(id)?.focus();
         }
       }}>
+        {icone && <Icone referencia={icone} className="porta-campo-icone" />}
         <label htmlFor={id} className="porta-campo-rotulo">
           {rotulo}
         </label>
@@ -322,7 +196,7 @@ export function Cabecalho({
   return (
     <header className="entrada-degrau flex flex-col gap-5">
       <div>
-        <h2 className="m-0 font-titulo text-[32px] leading-[1.05]  text-tinta">
+        <h2 className="m-0 font-titulo text-[22px] leading-[1.15] text-tinta">
           {titulo}
         </h2>
         {subtitulo && (
@@ -335,12 +209,13 @@ export function Cabecalho({
 }
 
 /**
- * O BOTÃO PRINCIPAL da folha, com o canto CORTADO — o do molde — e o giro de
- * "esperando" embutido. A seta anda para a frente quando o mouse passa.
+ * O BOTÃO PRINCIPAL da folha: chapado, na cor da marca, com o texto no meio.
+ * O ícone vem depois do texto e anda um pouco com o mouse em cima; enquanto
+ * espera, o anel gira no lugar dele.
  *
  * `botao-entrar`, e NÃO `btn primary`: aquela classe vive em
- * `:where(.producao)`, e estas telas não estão dentro da produção — o botão
- * ficava sem estilo nenhum. Ver `estilo/entrada.css`.
+ * `:where(.producao)`, e estas telas não estão dentro da produção. Ver
+ * `estilo/entrada.css`.
  */
 export function BotaoPrincipal({
   icone,
@@ -349,23 +224,14 @@ export function BotaoPrincipal({
   className = "",
   ...props
 }: {
-  icone: string;
+  icone?: string;
   esperando?: boolean;
 } & ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
-    <button
-      type="submit"
-      {...props}
-      className={`entrada-degrau botao-entrar w-full justify-between! pr-2 pl-5 text-[15px] ${className}`}
-    >
-      <span>{children}</span>
-      {/* A seta mora numa pastilha escura, que anda quando o mouse passa. */}
-      <span className="botao-entrar-pastilha">
-        <Icone
-          referencia={esperando ? "icones.svg#loader-circle" : icone}
-          className={`botao-entrar-seta size-[17px]${esperando ? " gira" : ""}`}
-        />
-      </span>
+    <button type="submit" {...props} className={`entrada-degrau botao-entrar w-full gap-2 text-[14.5px] ${className}`}>
+      {esperando && <Icone referencia="icones.svg#loader-circle" className="gira size-4" />}
+      {children}
+      {icone && !esperando && <Icone referencia={icone} className="botao-entrar-icone size-4" />}
     </button>
   );
 }

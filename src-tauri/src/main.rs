@@ -186,6 +186,44 @@ fn amarrar_ao_programa(filho: &Child) {
     }
 }
 
+/// Anota por que o programa não abriu, em `falhas-ao-abrir.log`, na pasta de
+/// dados. A versão instalada não tem console: sem isto, o motivo se perdia e o
+/// suporte só tinha "não abre".
+fn anotar_falha(dados: &std::path::Path, motivo: &str) {
+    use std::io::Write;
+    eprintln!("[abertura] {motivo}");
+    let quando = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    if let Ok(mut arquivo) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dados.join("falhas-ao-abrir.log"))
+    {
+        let _ = writeln!(arquivo, "{quando} v{} {motivo}", env!("CARGO_PKG_VERSION"));
+    }
+}
+
+/// Este programa veio da Microsoft Store (pacote MSIX)?
+///
+/// Quem atualiza ali é a Store: a pasta da instalação é só de leitura, e o
+/// nosso atualizador instalaria uma SEGUNDA cópia, pelo `.exe`, ao lado dela.
+/// O executável é o mesmo nos dois casos; quem responde é o Windows, que só dá
+/// nome de pacote a quem foi aberto de dentro de um.
+#[cfg(windows)]
+fn veio_da_loja() -> bool {
+    use windows::Win32::Foundation::APPMODEL_ERROR_NO_PACKAGE;
+    use windows::Win32::Storage::Packaging::Appx::GetCurrentPackageFullName;
+    let mut tamanho = 0u32;
+    // Com pacote, o erro é outro: "o espaço para o nome é pequeno".
+    unsafe { GetCurrentPackageFullName(&mut tamanho, None) != APPMODEL_ERROR_NO_PACKAGE }
+}
+#[cfg(not(windows))]
+fn veio_da_loja() -> bool {
+    false
+}
+
 /// Responde sozinho à caixa de permissão que o Chromium levanta no Exportar.
 ///
 /// O Exportar em tamanho real pede a pasta de saída com `showDirectoryPicker`
@@ -1061,10 +1099,22 @@ fn main() {
             };
 
             let porta = porta_livre()?;
-            processo
-                .lock()
-                .unwrap()
-                .replace(subir_servidor(&pasta, &dados, porta)?);
+            /*
+             * O SERVIDOR QUE NÃO SOBE NÃO DERRUBA O PROGRAMA.
+             *
+             * Com `?` aqui, um `optimize-servidor.exe` tirado pelo antivírus
+             * (ou uma instalação pela metade) virava erro no `setup`, e o
+             * programa se encerrava sem janela nenhuma: a pessoa clicava no
+             * ícone e nada acontecia. Seguindo em frente, a busca de versão
+             * nova ainda roda — e pode consertar a instalação —, e a
+             * conferência dos arquivos mostra a tela que explica.
+             */
+            match subir_servidor(&pasta, &dados, porta) {
+                Ok(filho) => {
+                    processo.lock().unwrap().replace(filho);
+                }
+                Err(erro) => anotar_falha(&dados, &format!("o servidor não subiu: {erro}")),
+            }
 
             /*
              * O LANÇADOR ABRE PRIMEIRO, já com a versão e a novidade (primeira
@@ -1106,10 +1156,13 @@ fn main() {
                  * do ar, o Optmize abre na versão instalada — parar a produção
                  * por causa de uma atualização seria o erro maior.
                  */
-                match atualizar_na_abertura(&app, &base) {
-                    Ok(true) => return, // reiniciando; nada mais a fazer
-                    Ok(false) => {}
-                    Err(erro) => eprintln!("[atualizacao] {erro}"),
+                let da_loja = veio_da_loja();
+                if !da_loja {
+                    match atualizar_na_abertura(&app, &base) {
+                        Ok(true) => return, // reiniciando; nada mais a fazer
+                        Ok(false) => {}
+                        Err(erro) => eprintln!("[atualizacao] {erro}"),
+                    }
                 }
                 lancador(&app, fase("abrindo"));
 
@@ -1121,7 +1174,12 @@ fn main() {
                         Err(_) => Some(String::from("(a conferência falhou)")),
                     };
                     if let Some(arquivo) = alterado {
-                        eprintln!("[integridade] arquivo diferente do instalador: {arquivo}");
+                        let motivo = if pasta_do_node.join(&arquivo).exists() {
+                            "arquivo diferente do instalador"
+                        } else {
+                            "arquivo que sumiu da instalação"
+                        };
+                        anotar_falha(&dados_do_node, &format!("{motivo}: {arquivo}"));
                         // Sem servidor: um arquivo alterado não atende pedido nenhum.
                         if let Some(filho) = processo.lock().unwrap().as_mut() {
                             let _ = filho.kill();
@@ -1155,11 +1213,14 @@ fn main() {
                             processo.lock().unwrap().replace(novo);
                             pronto = esperar_servidor(porta, &processo);
                         }
-                        Err(erro) => eprintln!("[servidor] não subiu de novo: {erro}"),
+                        Err(erro) => {
+                            anotar_falha(&dados_do_node, &format!("o servidor não subiu de novo: {erro}"))
+                        }
                     }
                 }
 
                 if !pronto {
+                    anotar_falha(&dados_do_node, "o servidor não atendeu nas duas tentativas");
                     let _ = abrir_principal(&app, WebviewUrl::App("erro.html".into()), false);
                     return;
                 }
@@ -1189,8 +1250,10 @@ fn main() {
                 }
 
                 // Daqui em diante esta thread só cuida das versões novas que
-                // saírem com o programa aberto.
-                vigiar_atualizacoes(app);
+                // saírem com o programa aberto. Na Store, quem cuida é ela.
+                if !da_loja {
+                    vigiar_atualizacoes(app);
+                }
             });
 
             Ok(())

@@ -32,6 +32,7 @@ const { Worker, isMainThread, parentPort, workerData } = require("worker_threads
 const { carregarMotor } = require("./motor");
 const { prepararPeca, expandir } = require("./pecas");
 const { TRABALHOS } = require("./trabalhos");
+const { ehPasta, trabalhoDoNomeDaPasta } = require("./pasta-de-artes");
 
 function receitaDe(nomeComVezes) {
   const [nome, vezesTexto] = nomeComVezes.split("*");
@@ -41,7 +42,8 @@ function receitaDe(nomeComVezes) {
   return { ...base, pecas: base.pecas.map((p) => ({ ...p, qtd: p.qtd * vezes })) };
 }
 
-function prepararTrabalho(motor, nomeComVezes) {
+async function prepararTrabalho(motor, nomeComVezes) {
+  if (ehPasta(nomeComVezes)) return trabalhoDoNomeDaPasta(motor, nomeComVezes);
   const receita = receitaDe(nomeComVezes);
   const { passo, raio } = motor.grade(receita.larguraTecido, receita.espaco);
   const pecas = receita.pecas.map((p) => prepararPeca(motor, p.nome, { passo, raio, giro: p.giro || "180", qtd: p.qtd }));
@@ -75,24 +77,34 @@ async function filho() {
   const motor = await carregarMotor({ comWasm: true });
   const trabalhos = new Map();
   parentPort.postMessage({ tipo: "pronto" });
-  parentPort.on("message", (t) => {
+  parentPort.on("message", async (t) => {
     if (t.tipo === "fim") process.exit(0);
-    if (!trabalhos.has(t.trabalho)) trabalhos.set(t.trabalho, prepararTrabalho(motor, t.trabalho));
+    if (!trabalhos.has(t.trabalho)) trabalhos.set(t.trabalho, await prepararTrabalho(motor, t.trabalho));
     const trabalho = trabalhos.get(t.trabalho);
     const base = remontar(trabalho, t.partida);
     const config = { larguraTecido: trabalho.receita.larguraTecido, passo: trabalho.passo, raio: trabalho.raio, comprimentoBancada: 0 };
     const inicio = Date.now();
     const curva = [];
+    // O melhor que chegou dentro do relógio (e o JSON dele).
+    let dentro = null;
+    let dentroJson = null;
     const r = motor.encolherEncaixe(trabalho.itens, base, config, {
       tempoMs: t.tempoMs, semente: t.semente, trabalhadores: t.trabalhadores, ajustes: t.ajustes,
       fracaoCompressao: t.fracaoCompressao, etapas: t.etapas,
       partidaDoSparrow: t.partidaJson || undefined,
-      aoMelhorar: (novo) => curva.push([t.relogio + Date.now() - inicio, novo.consumo]),
+      // As opções do braço que vão direto para o sparrow (`partir`, `pontes`...).
+      ...(t.opcoes || {}),
+      aoMelhorar: (novo, json) => {
+        curva.push([t.relogio + Date.now() - inicio, novo.consumo]);
+        if (Date.now() - inicio <= t.tempoMs) { dentro = novo; dentroJson = json; }
+      },
     });
+    // Só vale o que chegou DENTRO do relógio desta rodada (ver o laboratorio-sparrow).
+    const noPrazo = Date.now() - inicio <= t.tempoMs + 50;
     parentPort.postMessage({
       tipo: "feito",
-      resultado: r.resultado ? enxuta(r.resultado) : null,
-      json: r.melhorJson || null,
+      resultado: r.resultado && (noPrazo || dentro) ? enxuta(dentro || r.resultado) : null,
+      json: noPrazo ? (r.melhorJson || null) : (dentroJson || null),
       curva,
       estatisticas: r.estatisticas,
       rejeitados: r.rejeitados,
@@ -175,6 +187,8 @@ async function pai() {
           // Cada worker sozinho o tempo todo (com etapas próprias, se houver).
           const rs = await piscina.rodar(Array.from({ length: o.paralelo }, (_, k) => ({
             ...comum, ...(braco.ajustes ? { ajustes: braco.ajustes } : {}), etapas: braco.etapas,
+            // `opcoesImpar`: o que muda nos workers ímpares (meio a meio, ex.: a partida).
+            opcoes: k % 2 && braco.opcoesImpar ? { ...(braco.opcoes || {}), ...braco.opcoesImpar } : braco.opcoes,
             partida, tempoMs: T, semente: semente + k * 104729, relogio: 0,
           })));
           const finais = rs.map((r) => (r.resultado ? r.resultado.consumo : partida.consumo));
@@ -200,7 +214,7 @@ async function pai() {
             const tempoMs = ultima ? T - gasto : Math.round(T * fracao);
             const rs = await piscina.rodar(Array.from({ length: o.paralelo }, (_, k) => ({
               ...comum, ...(spec.ajustes ? { ajustes: spec.ajustes } : (braco.ajustes ? { ajustes: braco.ajustes } : {})),
-              partida: atual, partidaJson: atualJson, tempoMs,
+              partida: atual, partidaJson: atualJson, tempoMs, opcoes: braco.opcoes,
               semente: semente + k * 104729 + r * 7, relogio: gasto,
               // A compressão fina só na última rodada (a parte dela que dá 20% do total).
               fracaoCompressao: spec.fracaoCompressao != null ? spec.fracaoCompressao

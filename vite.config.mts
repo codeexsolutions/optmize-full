@@ -56,6 +56,27 @@ function carimbo(): Plugin {
   };
 }
 
+/*
+  A MESA DO ENCAIXE RECARREGA INTEIRA. O controlador (`src/producao/`) pega os
+  botões e campos da tela por `getElementById` UMA vez, quando monta. O Fast
+  Refresh do React, ao trocar `Encaixe.tsx`, desenha botões NOVOS no lugar dos
+  antigos — e o controlador continua ouvindo os antigos, que já saíram da
+  página: o Optmizar e a lixeira param de responder até um F5. Para estes
+  arquivos, então, o dev recarrega a página toda em vez de remendar.
+*/
+function recarregarAMesa(): Plugin {
+  const daMesa = /[\\/]src[\\/](producao[\\/]|telas[\\/]Encaixe\.tsx$)/;
+  return {
+    name: "recarregar-a-mesa",
+    apply: "serve",
+    hotUpdate({ file }) {
+      if (this.environment.name !== "client" || !daMesa.test(file)) return;
+      this.environment.hot.send({ type: "full-reload" });
+      return [];
+    },
+  };
+}
+
 export default defineConfig({
   /*
     A VERSÃO, para a tela Sobre.
@@ -72,7 +93,7 @@ export default defineConfig({
   },
   base: "/",
   publicDir: "estatico",
-  plugins: [react(), tailwind(), carimbo()],
+  plugins: [react(), tailwind(), carimbo(), recarregarAMesa()],
   build: {
     outDir: "dist",
     emptyOutDir: true,

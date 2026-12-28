@@ -12,7 +12,6 @@
 import { createContext, useContext, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
-import { BotaoComoUsar } from "./ComoUsar";
 import { Icone } from "./Icone";
 import type { Tela } from "../rotas";
 
@@ -28,11 +27,9 @@ export function NoCabecalho({ children }: { children: ReactNode }) {
 
 export function Cabecalho({
   tela,
-  aoAbrirMenu,
   refDoEspaco,
 }: {
   tela: Tela;
-  aoAbrirMenu: () => void;
   /** Recebe o elemento do espaço à direita — quem guarda é a casca. */
   refDoEspaco: (elemento: HTMLElement | null) => void;
 }) {
@@ -40,15 +37,6 @@ export function Cabecalho({
     <header className="relative z-10 shrink-0 border-b border-[var(--border-hairline)] bg-topo backdrop-blur-[18px]">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 py-3 lg:px-6">
         <div className="flex min-w-0 items-center gap-3">
-          <button
-            type="button"
-            onClick={aoAbrirMenu}
-            aria-label="Abrir menu"
-            className="grid size-10 shrink-0 place-items-center rounded-xl border border-linha bg-painel text-tinta tela:hidden"
-          >
-            <Icone referencia="icones.svg#menu" className="size-5" />
-          </button>
-
           {/* O ícone da tela, numa caixa laranja com brilho. */}
           <span aria-hidden="true" className="relative hidden size-10 shrink-0 tela:block">
             <span className="absolute -inset-1 rounded-2xl bg-[var(--accent-line)] opacity-50 blur-md" />
@@ -66,7 +54,6 @@ export function Cabecalho({
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           {/* O espaço das abas e das ações, que a tela preenche com `<NoCabecalho>`. */}
           <div ref={refDoEspaco} className="flex min-w-0 flex-wrap items-center gap-2 empty:hidden" />
-          <BotaoComoUsar tela={tela} />
         </div>
       </div>
     </header>

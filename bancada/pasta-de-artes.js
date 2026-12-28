@@ -57,4 +57,19 @@ async function trabalhoDaPasta(motor, pasta, { larguraTecido, espaco, giro = "li
   return { nome: path.basename(pasta), receita, pecas, itens, passo, raio, folgaReal, alturaMax };
 }
 
-module.exports = { trabalhoDaPasta, quantidadeDoNome };
+/**
+ * O trabalho de uma pasta pelo NOME, para os laboratórios aceitarem pastas ao
+ * lado dos trabalhos do catálogo: `pasta=<caminho>@<largura>@<folga>@<giro>`
+ * (largura e folga em cm; giro "livre", "180" ou "fixo"). Ex.:
+ * `pasta=C:/Users/pedro/Desktop/DTF@58.5@0.2@livre`.
+ */
+const ehPasta = (nome) => typeof nome === "string" && nome.startsWith("pasta=");
+async function trabalhoDoNomeDaPasta(motor, nome) {
+  const [caminho, largura, folga, giro] = nome.slice("pasta=".length).split("@");
+  const t = await trabalhoDaPasta(motor, caminho, {
+    larguraTecido: Number(largura) || 58.5, espaco: Number(folga) || 0.2, giro: giro || "livre",
+  });
+  return { ...t, nome };
+}
+
+module.exports = { trabalhoDaPasta, quantidadeDoNome, ehPasta, trabalhoDoNomeDaPasta };

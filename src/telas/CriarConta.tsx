@@ -312,7 +312,7 @@ export function CriarConta({
         body: JSON.stringify({
           /*
             O NOME DA EMPRESA VOLTOU (pedido do dono em 2026-10-21): é ele que
-            aparece no programa, no pé da barra de cada funcionário. O
+            aparece no programa, no alto da tela de cada funcionário. O
             documento continua sendo o que torna a empresa única.
           */
           empresa: { nome: nomeEmpresa.trim(), documento },
@@ -679,7 +679,7 @@ export function CriarConta({
           />
 
           <Campo
-            rotulo="CNPJ ou CPF"
+            rotulo="CNPJ/CPF"
             icone="icones.svg#file-text"
             required
             inputMode="numeric"

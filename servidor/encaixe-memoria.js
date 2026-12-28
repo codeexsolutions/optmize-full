@@ -31,6 +31,7 @@ const rede = require("../src/motores/encaixeRede.mjs");
 // A memória de TODAS as lojas (ver o cabeçalho de lá). Ela soma, nunca manda:
 // sem internet, tudo aqui segue igual ao que era.
 const coletivo = require("./encaixe-coletivo");
+const aprendizado = require("./encaixe-aprendizado");
 // A conta do quadrado do relatório, gravada junto com cada encaixe.
 const { consumoNoQuadrado } = require("./encaixe-relatorio");
 
@@ -337,7 +338,7 @@ router.get("/memoria", async (req, res) => {
 /** Registra como foi um encaixe: quem ganhou, quem tentou e o resultado. */
 router.post("/memoria", (req, res) => {
   const { assinatura, receita, placar, larguraTecido, pecas, consumo, aproveitamento, tentativas,
-    features, featuresVersao, medidas, espaco, espacoY } = req.body || {};
+    features, featuresVersao, medidas, espaco, espacoY, modelagens, tempo } = req.body || {};
   if (!assinatura || !receita) {
     return res.status(400).json({ error: "Faltou a assinatura ou a receita vencedora." });
   }
@@ -389,6 +390,11 @@ router.post("/memoria", (req, res) => {
   // O id volta para a tela: na exportação, ela diz ao relatório qual busca
   // virou arquivo (ver `anotarExportacao`, em encaixe-relatorio.js).
   const historicoId = Number(anotar());
+
+  // As modelagens e a curva do tempo (ver encaixe-aprendizado.js). Falhar aqui
+  // também não derruba o encaixe que já foi salvo.
+  try { aprendizado.aprender(historicoId, { modelagens, tempo, pecas, larguraTecido }); }
+  catch (erro) { console.warn("[encaixe] não deu para guardar as modelagens:", erro); }
 
   // A rede é um acelerador, não um requisito — a mesma regra do resto da
   // memória (ver a nota no topo do arquivo): um treino que falhasse não pode
@@ -510,8 +516,19 @@ router.post("/guardado", (req, res) => {
   res.json({ guardado: true, melhorGuardado: Number(consumo) });
 });
 
+/** O tempo de procura recomendado para um trabalho deste porte. */
+router.get("/tempo-recomendado", (req, res) => {
+  const pecas = Number(req.query.pecas), formatos = Number(req.query.formatos);
+  const larguraTecido = Number(req.query.largura);
+  if (!(pecas > 0) || !(formatos > 0) || !(larguraTecido > 0)) {
+    return res.status(400).json({ error: "Faltaram as peças, os formatos ou a largura." });
+  }
+  res.json(aprendizado.recomendarTempo({ pecas, formatos, larguraTecido }));
+});
+
 /** Apaga o que foi aprendido, para começar do zero. */
 router.delete("/memoria", (req, res) => {
+  aprendizado.esquecer();
   db.prepare("DELETE FROM encaixe_receitas").run();
   db.prepare("DELETE FROM encaixe_historico").run();
   db.prepare("DELETE FROM encaixe_guardados").run();

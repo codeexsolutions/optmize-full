@@ -78,6 +78,7 @@ use jagua_rs::probs::spp::io::ext_repr::{ExtSPInstance, ExtSPSolution};
 use rand::SeedableRng;
 use rand::rngs::Xoshiro256PlusPlus;
 use serde_json::Value;
+use jagua_rs::io::ext_repr::{ExtSPolygon, ExtShape};
 use sparrow::EPOCH;
 use sparrow::config::{DEFAULT_SPARROW_CONFIG, SparrowConfig};
 use sparrow::optimizer::optimize;
@@ -101,6 +102,15 @@ struct Estatisticas {
     encolhidas_na_compressao: u64,
     ms_ate_compressao: f64,
     ms_total: f64,
+    /// Onde vai o tempo ANTES da primeira volta (2026-11-18): importar as
+    /// formas (simplificar, gerar os polos), montar a partida e criar o
+    /// separador. Medidos a partir do início da chamada.
+    ms_importacao: f64,
+    ms_partida: f64,
+    ms_ate_exploracao: f64,
+    ms_primeiro_relato: f64,
+    /// Se as formas foram engordadas em quina aqui (e não pelo jagua-rs).
+    deslocamento_em_quina: bool,
     /// Vértices das formas como chegaram e como o detector de colisão as usa
     /// (depois da simplificação), somados por tipo de peça.
     vertices_originais: u64,
@@ -113,6 +123,8 @@ struct Estatisticas {
 
 thread_local! {
     static ESTATISTICAS: RefCell<Estatisticas> = RefCell::new(Estatisticas::default());
+    /// A última instância importada, pela chave do texto e dos ajustes de forma.
+    static INSTANCIA_GUARDADA: RefCell<Option<(String, SPInstance)>> = const { RefCell::new(None) };
 }
 
 /// As estatísticas da última chamada de `encolher`, em JSON.
@@ -131,6 +143,11 @@ pub fn estatisticas() -> String {
             "encolhidasNaCompressao": e.encolhidas_na_compressao,
             "msAteCompressao": e.ms_ate_compressao,
             "msTotal": e.ms_total,
+            "msImportacao": e.ms_importacao,
+            "msPartida": e.ms_partida,
+            "msAteExploracao": e.ms_ate_exploracao,
+            "msPrimeiroRelato": e.ms_primeiro_relato,
+            "deslocamentoEmQuina": e.deslocamento_em_quina,
             "verticesOriginais": e.vertices_originais,
             "verticesColisao": e.vertices_colisao,
             "areaOriginal": e.area_original,
@@ -156,8 +173,12 @@ impl SolutionListener for RelatarAoJs<'_> {
         if !valido {
             return;
         }
+        let ms = self.inicio.elapsed().as_secs_f64() * 1000.0;
         ESTATISTICAS.with(|e| {
             let mut e = e.borrow_mut();
+            if e.ms_primeiro_relato == 0.0 {
+                e.ms_primeiro_relato = ms;
+            }
             match tipo {
                 ReportType::ExplFeas => e.encolhidas_na_exploracao += 1,
                 ReportType::CmprFeas => e.encolhidas_na_compressao += 1,
@@ -189,6 +210,10 @@ impl SolutionListener for RelatarAoJs<'_> {
     }
 
     fn report_phase(&mut self, fase: OptimizationPhase) {
+        if fase == OptimizationPhase::Exploration {
+            let ms = self.inicio.elapsed().as_secs_f64() * 1000.0;
+            ESTATISTICAS.with(|e| e.borrow_mut().ms_ate_exploracao = ms);
+        }
         if fase == OptimizationPhase::Compression {
             let ms = self.inicio.elapsed().as_secs_f64() * 1000.0;
             ESTATISTICAS.with(|e| e.borrow_mut().ms_ate_compressao = ms);
@@ -251,6 +276,83 @@ impl Terminator for Terminador<'_> {
         // O que chegar primeiro: o fim da fase ou o da chamada.
         Some(self.fase.timeout_at().map_or(self.prazo, |t| t.min(self.prazo)))
     }
+}
+
+/// O DESLOCAMENTO EM QUINA (2026-11-18).
+///
+/// A separação mínima entre as peças (`separacao`) o jagua-rs faz engordando
+/// cada forma em `separacao / 2` com `geo::Buffer` e CANTOS REDONDOS
+/// (`LineJoin::Round(0.1)`): cada quina de 90° vira um arco de ~16 vértices.
+/// Um polígono de 446 vértices passa de três mil, e a simplificação que vem
+/// depois (que refaz e reordena todos os candidatos a cada vértice tirado)
+/// passa segundos limpando os arcos. Medido no DTF do dono: 1,45 s de
+/// deslocamento e 2,05 s de simplificação, de 3,9 s de importação — o sparrow
+/// parado esse tempo todo em cada worker, a cada chamada.
+///
+/// As nossas formas são retilíneas (escada ou blocos da grade). Num polígono
+/// retilíneo, engordar com quina é exato: cada vértice anda `d` pela soma das
+/// normais de fora das duas arestas, e o número de vértices não muda. A
+/// diferença para o canto redondo é (1 − π/4)·d² por quina — 5·10⁻⁶ célula².
+/// A separação entre as peças é a MESMA (cada forma engorda `d`), e a
+/// importação passa a 0,5 s, com a simplificação devolvendo os mesmos
+/// polígonos (mesmas contagens de vértices).
+///
+/// Devolve `None` se a forma não for retilínea (aí vale o caminho do jagua-rs).
+fn deslocar_em_quina(pontos: &[(f32, f32)], d: f32) -> Option<Vec<(f32, f32)>> {
+    let mut v: Vec<(f32, f32)> = pontos.to_vec();
+    if v.len() > 1 && v[0] == v[v.len() - 1] {
+        v.pop();
+    }
+    v.dedup();
+    // Sem vértice no meio de reta: na quina a soma das normais é a diagonal; no
+    // meio de reta ela dobraria a normal.
+    loop {
+        let n = v.len();
+        if n < 4 {
+            return None;
+        }
+        let mantidos: Vec<(f32, f32)> = (0..n)
+            .filter(|&i| {
+                let (a, b, c) = (v[(i + n - 1) % n], v[i], v[(i + 1) % n]);
+                (b.0 - a.0) * (c.1 - b.1) - (b.1 - a.1) * (c.0 - b.0) != 0.0
+            })
+            .map(|i| v[i])
+            .collect();
+        if mantidos.len() == n {
+            break;
+        }
+        v = mantidos;
+    }
+    let n = v.len();
+    // Só retilínea: toda aresta horizontal ou vertical.
+    if (0..n).any(|i| {
+        let (a, b) = (v[i], v[(i + 1) % n]);
+        a.0 != b.0 && a.1 != b.1
+    }) {
+        return None;
+    }
+    // O sentido decide qual lado é "fora".
+    let area2: f64 = (0..n)
+        .map(|i| {
+            let (a, b) = (v[i], v[(i + 1) % n]);
+            f64::from(a.0) * f64::from(b.1) - f64::from(b.0) * f64::from(a.1)
+        })
+        .sum();
+    let sinal = if area2 > 0.0 { 1.0 } else { -1.0 };
+    let normal = |a: (f32, f32), b: (f32, f32)| {
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let l = (dx * dx + dy * dy).sqrt();
+        (sinal * dy / l, -sinal * dx / l)
+    };
+    Some(
+        (0..n)
+            .map(|i| {
+                let (a, b, c) = (v[(i + n - 1) % n], v[i], v[(i + 1) % n]);
+                let (n1, n2) = (normal(a, b), normal(b, c));
+                (b.0 + d * (n1.0 + n2.0), b.1 + d * (n1.1 + n2.1))
+            })
+            .collect(),
+    )
 }
 
 fn erro(e: impl std::fmt::Display) -> JsValue {
@@ -378,10 +480,36 @@ pub fn encolher(
     // O relógio da chamada inteira começa aqui, antes de importar e montar.
     let inicio = jagua_rs::Instant::now();
     ESTATISTICAS.with(|e| *e.borrow_mut() = Estatisticas::default());
-    let ext_instancia: ExtSPInstance = serde_json::from_str(instancia).map_err(erro)?;
+    let mut ext_instancia: ExtSPInstance = serde_json::from_str(instancia).map_err(erro)?;
 
     let mut config = DEFAULT_SPARROW_CONFIG;
-    config.min_item_separation = (separacao > 0.0).then_some(separacao as f32);
+    let separacao_pedida = (separacao > 0.0).then_some(separacao as f32);
+    config.min_item_separation = separacao_pedida;
+    // O deslocamento em quina (ver `deslocar_em_quina`): as formas já chegam
+    // engordadas e o jagua-rs não desloca nada. `"deslocamento_em_quina":
+    // false` nos ajustes volta ao caminho dele (para medir os dois).
+    let quina_ligada = ajustes
+        .as_deref()
+        .and_then(|j| serde_json::from_str::<Value>(j).ok())
+        .and_then(|v| v.get("deslocamento_em_quina").and_then(Value::as_bool))
+        .unwrap_or(true);
+    if let (Some(sep), true) = (separacao_pedida, quina_ligada) {
+        let deslocadas: Option<Vec<Vec<(f32, f32)>>> = ext_instancia
+            .items
+            .iter()
+            .map(|item| match &item.base.shape {
+                ExtShape::SimplePolygon(p) => deslocar_em_quina(&p.0, sep / 2.0),
+                _ => None,
+            })
+            .collect();
+        if let Some(deslocadas) = deslocadas {
+            for (item, pontos) in ext_instancia.items.iter_mut().zip(deslocadas) {
+                item.base.shape = ExtShape::SimplePolygon(ExtSPolygon(pontos));
+            }
+            config.min_item_separation = None;
+            ESTATISTICAS.with(|e| e.borrow_mut().deslocamento_em_quina = true);
+        }
+    }
     let n = trabalhadores.max(1) as usize;
     config.expl_cfg.separator_config.n_workers = n;
     config.cmpr_cfg.separator_config.n_workers = n;
@@ -399,9 +527,38 @@ pub fn encolher(
         config.min_item_separation,
         config.narrow_concavity_cutoff_ratio,
     );
-    let inst = jagua_rs::probs::spp::io::import_instance(&importador, &ext_instancia).map_err(erro)?;
+    // A INSTÂNCIA GUARDADA (2026-11-18): a mesma instância, com os mesmos
+    // ajustes de forma, não é importada de novo. As rodadas que cooperam, as
+    // etapas e cada Optmizar do mesmo trabalho chamam o sparrow outra vez no
+    // MESMO worker; as formas (simplificadas, com os polos) são as mesmas.
+    let chave = {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        instancia.hash(&mut h);
+        format!(
+            "{:x}|{:?}|{:?}|{:?}|{:?}|{:?}",
+            h.finish(),
+            config.poly_simpl_tolerance,
+            config.min_item_separation,
+            config.narrow_concavity_cutoff_ratio,
+            config.cde_config,
+            separacao_pedida,
+        )
+    };
+    let guardada = INSTANCIA_GUARDADA.with(|g| {
+        g.borrow().as_ref().filter(|(k, _)| *k == chave).map(|(_, i)| i.clone())
+    });
+    let inst = match guardada {
+        Some(inst) => inst,
+        None => {
+            let inst = jagua_rs::probs::spp::io::import_instance(&importador, &ext_instancia).map_err(erro)?;
+            INSTANCIA_GUARDADA.with(|g| *g.borrow_mut() = Some((chave, inst.clone())));
+            inst
+        }
+    };
     ESTATISTICAS.with(|e| {
         let mut e = e.borrow_mut();
+        e.ms_importacao = inicio.elapsed().as_secs_f64() * 1000.0;
         for (item, qtd) in &inst.items {
             let q = *qtd as f64;
             e.vertices_originais += item.shape_orig.shape.n_vertices() as u64;
@@ -417,6 +574,7 @@ pub fn encolher(
         }
         None => None,
     };
+    ESTATISTICAS.with(|e| e.borrow_mut().ms_partida = inicio.elapsed().as_secs_f64() * 1000.0);
 
     let rng = Xoshiro256PlusPlus::seed_from_u64(semente.max(0.0) as u64);
     let mut ouvinte = RelatarAoJs { relatar, melhor: f32::INFINITY, inicio };

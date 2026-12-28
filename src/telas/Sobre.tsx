@@ -6,7 +6,7 @@
  * O desenho é o da Ajuda do CodeEx Flow (`features/ajuda/pages/AjudaPage.tsx`,
  * no outro repositório): a marca grande num cartão, os canais de contato ao
  * lado, a instalação logo abaixo e as perguntas de sempre, que abrem uma por
- * vez. É aberto pelo item "Sobre e suporte", embaixo na barra lateral.
+ * vez. É aberto pelo item "Sobre e suporte", à direita das abas do alto.
  *
  * A versão sai do `package.json` na compilação (ver `vite.config.mts`): é a
  * primeira coisa que o suporte pergunta.
@@ -37,7 +37,7 @@ const PERGUNTAS: { titulo: string; resumo: string; resposta: string }[] = [
     titulo: "Como crio o acesso de um funcionário?",
     resumo: "Em Configurações, na aba Equipe",
     resposta:
-      "Só o dono da empresa vê a aba Equipe, em Configurações (a engrenagem no pé da barra). Lá se cria, desativa e exclui cada acesso.",
+      "Só o dono da empresa vê a aba Equipe, em Configurações (a engrenagem no alto, à direita). Lá se cria, desativa e exclui cada acesso.",
   },
 ];
 
@@ -95,7 +95,7 @@ export function Sobre() {
         <span className="text-tinta-apagada">
           Versão <span className="font-mono text-tinta">{__VERSAO__}</span>
         </span>
-        <span className="text-tinta-apagada">O programa avisa quando há versão nova e pergunta antes de atualizar.</span>
+        <span className="text-tinta-apagada">O programa se atualiza sozinho ao abrir.</span>
       </div>
 
       {/* AS PERGUNTAS DE SEMPRE, uma aberta por vez. */}

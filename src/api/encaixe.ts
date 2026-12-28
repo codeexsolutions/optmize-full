@@ -68,19 +68,118 @@ export interface AndamentoDoPdf {
   fase: "montando" | "conferindo" | "gravando";
   /** Peças já colocadas no PDF, de `total`. */
   feitas?: number;
+  /** O motor ainda está abrindo as artes: `feitas` conta artes, e não peças. */
+  preparando?: boolean;
+  /** Quanto da ripagem já foi, de 0 a 1. */
+  parte?: number;
   total?: number;
   /** Bytes do arquivo já gravados, de `totalBytes`. */
   bytes?: number;
   totalBytes?: number;
 }
 
+/** Pares pedido/tinta, de 0 a 1. */
+export type CurvaDoRip = [number, number][];
+
+/** Onde vai o branco ou o verniz. */
+export interface CoberturaDoRip {
+  mode: "solid" | "density" | "objects";
+  level: number;
+  /** Recuo da borda da arte, em mm; negativo avança. */
+  choke: number;
+}
+
+/** Os ajustes de tinta do motor (`Ajustes`, em `motor-rip/src/main.rs`). */
+export interface AjustesDoRip {
+  intent: string;
+  /** Soma máxima de C, M, Y e K, de 0 a 4. */
+  totalLimit: number;
+  /** C, M, Y e K, de 0 a 1. */
+  limits: [number, number, number, number];
+  white: CoberturaDoRip;
+  varnish: CoberturaDoRip;
+  mirror: boolean;
+  /** C, M, Y, K, branco e verniz; a vazia segue a da máquina. */
+  curves: CurvaDoRip[];
+}
+
+/** O que o motor sabe fazer neste computador (`/api/encaixe/motor`). */
+export interface CatalogoDoMotor {
+  modos: { id: string; nome: string; extensao: string; branco: boolean; verniz: boolean; larguraMm: number; fabrica: AjustesDoRip }[];
+  /** `curvas`: as da máquina, por modo, só nos perfis com calibração medida. */
+  perfis: { caminho: string; nome: string; arquivo: string; grupo: string; curvas: Record<string, CurvaDoRip[]> }[];
+  /** A pasta de saída do RIP. */
+  pasta: string;
+}
+
+/** O fim de uma ripagem. */
+export interface Ripado {
+  arquivo: string;
+  avisos: string[];
+}
+
+/** Um pedido que, sem resposta boa, estoura com o recado do servidor. */
+async function exigir<T>(caminho: string, opcoes?: RequestInit): Promise<T> {
+  const resposta = await fetch(caminho, opcoes);
+  const corpo = await resposta.json().catch(() => ({}));
+  if (!resposta.ok) throw new Error(corpo.error || "Feche e abra o Optmize.");
+  return corpo as T;
+}
+const comJson = (corpo: object): RequestInit =>
+  ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
+
 export const encaixeApi = {
+  motor: () => exigir<CatalogoDoMotor>("/api/encaixe/motor"),
+
+  guardarPerfil: async (arquivo: File) =>
+    (await exigir<{ caminho: string }>(`/api/encaixe/perfil?nome=${encodeURIComponent(arquivo.name)}`,
+      { method: "POST", body: arquivo })).caminho,
+
+  guardarPastaDeSaida: async (pasta: string) =>
+    (await exigir<{ pasta: string }>("/api/encaixe/pasta-de-saida", comJson({ pasta }))).pasta,
+
+  /** Mostra a pasta de saída no Windows. */
+  abrirRipados: (arquivo?: string) => exigir("/api/encaixe/ripados", comJson({ arquivo })),
+
+  /**
+   * Ripa com as artes já enviadas. O arquivo passa de 1 GB por metro, então o
+   * motor o grava direto na pasta dos ripados e aqui só se pergunta como vai.
+   * `aoComecar` recebe o jeito de cancelar.
+   */
+  async rip(corpo: object, aoAndar: (a: AndamentoDoPdf) => void, aoComecar: (cancelar: () => void) => void): Promise<Ripado> {
+    const pedido = `${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
+    await exigir("/api/encaixe/rip", comJson({ ...corpo, pedido }));
+    aoComecar(() => { void exigir("/api/encaixe/rip-cancelar", comJson({ pedido })).catch(() => {}); });
+    let perdidas = 0;
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 300));
+      let estado: Omit<AndamentoDoPdf, "fase"> & { fase?: string; arquivo?: string; avisos?: string[]; error?: string; cancelado?: boolean };
+      try {
+        estado = await exigir(`/api/encaixe/pdf-andamento?pedido=${pedido}`);
+        // Sem notícia do pedido: o servidor reiniciou e a ripagem se foi com ele.
+        perdidas = estado.fase ? 0 : perdidas + 1;
+      } catch {
+        estado = {};
+        perdidas++;
+      }
+      if (perdidas > 20) throw new Error("O programa parou de responder no meio da ripagem.");
+      if (estado.fase === "pronto") return { arquivo: estado.arquivo || "", avisos: estado.avisos || [] };
+      if (estado.fase === "erro") throw Object.assign(new Error(estado.error || "A ripagem não terminou."), { cancelado: !!estado.cancelado });
+      if (estado.fase) aoAndar(estado as AndamentoDoPdf);
+    }
+  },
+
   /** O que a busca aprendeu sobre trabalho parecido com este. */
   memoria: (assinatura: string) =>
     pedir<{ receitas?: unknown[] } | null>(`/api/encaixe/memoria?assinatura=${encodeURIComponent(assinatura)}`),
 
   /** Anota como foi este encaixe, para o próximo começar mais esperto. */
   anotarNaMemoria: (dados: unknown) => enviar<{ anotado?: boolean }>("/api/encaixe/memoria", dados),
+
+  /** Quanto tempo procurar, pelos trabalhos parecidos já feitos nesta máquina. */
+  tempoRecomendado: (pecas: number, formatos: number, largura: number) =>
+    pedir<{ segundos: number; exemplos: number; faltam: number } | null>(
+      `/api/encaixe/tempo-recomendado?pecas=${pecas}&formatos=${formatos}&largura=${largura}`),
 
   /** O melhor encaixe já conseguido para este trabalho exato. */
   async guardado(chave: string) {

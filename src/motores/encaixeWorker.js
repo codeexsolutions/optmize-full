@@ -273,6 +273,7 @@ self.onmessage = async (evento) => {
         semente: msg.semente,
         trabalhadores: msg.config.trabalhadores,
         partir: msg.config.partir,
+        partidaPropria: msg.config.partidaPropria,
         ajustes: msg.config.ajustes,
         // O "do grosso para o fino" (ver "AS ETAPAS", em encaixeEncolher.js).
         etapas: msg.config.etapas,

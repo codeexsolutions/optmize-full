@@ -38,6 +38,7 @@ on:
       - "servidor/**"
       - "estatico/**"
       - "empacotar/**"
+      - "electron/**"
       - "src-tauri/**"
       - "estilo/**"
       - "index.html"
@@ -104,22 +105,12 @@ jobs:
           node-version-file: .node-version
           cache: npm
 
-      - name: Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache do Rust
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-
       - name: Dependências
         run: npm ci
 
-      - name: Modelos do Extrator
-        # Não moram no git (ver empacotar/modelos.js): sem este passo o
-        # instalador sairia sem as redes do Extrator. Os de rosto (39 MB)
-        # saíram com o Ponto, em 2026-10-10.
-        run: npm run modelos
+      # O programa é Electron desde 2026-12-27 (ver empacotar/electron.js). O
+      # Rust saiu daqui; o Tauri continua no `package.json` porque é o comando
+      # dele que assina o instalador, no formato que os instalados conferem.
 
       - name: Número da versão
         id: versao
@@ -150,6 +141,30 @@ jobs:
           CHAVE="$RUNNER_TEMP/optmize-updater.key"
           printf '%s' "$CONTEUDO_DA_CHAVE" > "$CHAVE"
           TAURI_SIGNING_PRIVATE_KEY="$CHAVE" npm run build:app
+
+      # O PACOTE DA MICROSOFT STORE, do mesmo build. Só sai depois de a
+      # identidade do Partner Center ser cadastrada em Variables (não é segredo),
+      # e uma falha aqui não segura o lançamento do instalador. O envio para a
+      # Store é à mão: ver docs/LOJA-WINDOWS.md.
+      - name: Pacote da Store
+        id: loja
+        if: vars.LOJA_IDENTIDADE != ''
+        continue-on-error: true
+        env:
+          LOJA_IDENTIDADE: ${{ vars.LOJA_IDENTIDADE }}
+          LOJA_EDITOR: ${{ vars.LOJA_EDITOR }}
+          LOJA_EDITOR_NOME: ${{ vars.LOJA_EDITOR_NOME }}
+          LOJA_NOME: ${{ vars.LOJA_NOME }}
+        run: npm run build:loja
+
+      - name: Guardar o pacote da Store
+        if: steps.loja.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: pacote-da-store
+          path: src-tauri/target/release/bundle/msix/*.msix
+          if-no-files-found: error
 
       # AS NOTAS: as correções e as adições desde o lançamento anterior. O
       # lançador as mostra na pergunta de atualizar, e elas vão também na

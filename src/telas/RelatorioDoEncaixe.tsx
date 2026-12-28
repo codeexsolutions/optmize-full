@@ -3,8 +3,8 @@
  * RELATÓRIO DO ENCAIXE — o que o contorno economizou, num período
  * ===========================================================================
  *
- * Mora dentro da aba de Encaixe (pedido do dono, 2026-11-10): um botão na
- * barra da mesa abre o relatório por cima dela. Ele lê o que o servidor local
+ * O botão fica na barra da janela, ao lado da engrenagem (pedido do dono,
+ * 2026-12-28; ver `casca/Menu.tsx`). Ele lê o que o servidor local
  * já guarda de cada encaixe (`servidor/encaixe-relatorio.js`) e mostra, lado a
  * lado, a metragem PELO CONTORNO (a que o Optmize entregou) e a que o mesmo
  * trabalho gastaria PELO QUADRADO. A conta do quadrado sempre erra para mais
@@ -68,27 +68,7 @@ const dataPorExtenso = (dia: string) => {
   return new Date(a, m - 1, d).toLocaleDateString("pt-BR", { day: "numeric", month: "long" });
 };
 
-export function BotaoRelatorioDoEncaixe() {
-  const [aberto, setAberto] = useState(false);
-  return (
-    <>
-      <button
-        type="button"
-        onClick={() => setAberto(true)}
-        className="mr-2 inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[12px] text-tinta-fraca transition-colors hover:bg-painel hover:text-tinta"
-        title="Relatório: contorno contra quadrado no período"
-      >
-        <svg className="size-[15px]" viewBox="0 0 24 24" aria-hidden="true">
-          <use href="icones.svg#file-text" />
-        </svg>
-        Relatório
-      </button>
-      {aberto && <RelatorioDoEncaixe aoFechar={() => setAberto(false)} />}
-    </>
-  );
-}
-
-function RelatorioDoEncaixe({ aoFechar }: { aoFechar: () => void }) {
+export function RelatorioDoEncaixe({ aoFechar }: { aoFechar: () => void }) {
   const hoje = new Date();
   const [de, setDe] = useState(diaLocal(new Date(hoje.getFullYear(), hoje.getMonth(), 1)));
   const [ate, setAte] = useState(diaLocal(hoje));

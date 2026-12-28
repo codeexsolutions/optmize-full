@@ -59,7 +59,7 @@ async function main() {
   global.requestAnimationFrame=dom.window.requestAnimationFrame.bind(dom.window);
   global.cancelAnimationFrame=dom.window.cancelAnimationFrame.bind(dom.window);
   global.IS_REACT_ACT_ENVIRONMENT=true;
-  dom.window.HTMLCanvasElement.prototype.getContext = () => null;
+  dom.window.Element.prototype.scrollIntoView=()=>{}; dom.window.HTMLCanvasElement.prototype.getContext = () => null;
   const requests=[];
   /*
    * O PROJETO ABERTO, no formato que a API devolve (ver `Projeto`, em
@@ -89,7 +89,6 @@ async function main() {
     if(String(url)==='/api/sessao/eu') return Response.json({
       entrou:true, perfil:{nome:'Bancada de Teste',empresa:'CodeEx',papel:'dono',telas:null},
     });
-    if(String(url)==='/api/moldes') return Response.json([]);
     if(String(url)==='/api/projetos/clientes') return Response.json([{id:1,nome:'Cliente de teste',observacoes:null,projetos:1}]);
     if(String(url)==='/api/projetos/clientes/1/projetos') return Response.json({cliente:{id:1,nome:'Cliente de teste'},projetos:[{id:2,nome:'Uniforme',observacoes:null,largura_tecido:160,pecas:1,pecasPorUnidade:2,capa:miniatura}]});
     if(String(url)==='/api/projetos/2') return Response.json(projeto);
@@ -97,9 +96,6 @@ async function main() {
     if(String(url)==='/api/projetos/2/estrutura') return Response.json({ok:true,pecas:1});
     // A lateral da Galeria mostra quanto há guardado (ver `useResumoDaGaleria`).
     if(String(url)==='/api/galeria/resumo') return Response.json({arquivos:0,bytes:0,pastas:0,clientes:1,projetos:1,recentes:[],disco:null});
-    if(String(url)==='/api/extrator/estado') return Response.json({
-      rede:'mobilesam', pronta:false, motivo:'A rede do Extrator não está instalada (bancada).', aceitaCaixa:true, ampliar:null,
-    });
     throw new Error('Requisição inesperada: '+url);
   };
   const React=require('react'); const {act}=React; const {createRoot}=require('react-dom/client');
@@ -135,20 +131,6 @@ async function main() {
     await new Promise(r=>setTimeout(r,0));
   });
   const error=document.querySelector('[role="alert"]'); assert.ok(!error,error?.textContent);
-
-  // ---------- Moldes: React, desenhada pela rota ----------
-  /*
-   * Sem molde guardado, a estante não desenha `.molde-lista` nenhuma: ela
-   * mostra o passo a passo de como um molde chega aqui (ver `Vazia`, em
-   * `telas/Moldes.tsx`). O que se confere é que a tela DIZ que está vazia —
-   * que era o ponto desta linha desde sempre.
-   */
-  assert.match(document.body.textContent,/estante está vazia/i);
-  assert.equal(document.querySelectorAll('.molde-linha').length,0,'nenhum molde na estante');
-  await click(botao('Adicionar molde'));
-  assert.ok(document.querySelector('.modal-passo'),'o passo a passo do molde abriu');
-  assert.match(document.querySelector('.escolhas').textContent,/Camisa/);
-  assert.equal(document.body.classList.contains('modal-aberto'),true);
 
   // ---------- Projetos: React, desenhada pela rota ----------
   await irPara('projetos');
@@ -299,27 +281,21 @@ async function main() {
   assert.ok(document.querySelector('a[href="/encaixe"]'),
     'o menu nao ficou vazio: o Encaixe continua la');
 
-  // ---------- O Extrator: no menu, e abre esperando a foto ----------
-  assert.ok(document.querySelector('a[href="/extrator"]'), 'o Extrator está no menu');
-  await irPara('extrator');
-  await act(async()=>{ await new Promise(r=>setTimeout(r,0)); });
-  assert.match(document.body.textContent,/Arraste a foto para cá/,'o Extrator abre esperando a foto');
-  assert.match(document.body.textContent,/não está instalada \(bancada\)/,'o Extrator diz que a rede falta');
-
   // As telas que saíram do programa em 2026-10-27 (as impressoras, os
   // relatórios, o WhatsApp e as Macros) não têm mais linha no menu, e o
   // endereço delas cai na tela inicial como o de qualquer tela que saiu.
-  for (const nome of ['impressoras','pedidos','maquinas','whatsapp','historico','retrabalho','macros']) {
+  for (const nome of ['impressoras','pedidos','maquinas','whatsapp','historico','retrabalho','macros',
+    'moldes','montagem','extrator','vetorizar']) {
     assert.ok(!document.querySelector(`a[href="/${nome}"]`), `a ${nome} saiu do menu`);
   }
   await irPara('cor');
-  assert.equal(dom.window.location.pathname,'/moldes',
+  assert.equal(dom.window.location.pathname,'/encaixe',
     'endereco de tela que saiu cai na tela inicial');
 
   await act(async()=>app.unmount());
   assert.equal(dom.window.uiConfirm,undefined);
   assert.equal(dom.window.carregarProjetos,undefined);
   fs.unlinkSync(bundle); dom.window.close();
-  console.log('React: rotas, StrictMode, modais, moldes, clientes, editor de projeto, preservação de ajustes e o menu passaram.');
+  console.log('React: rotas, StrictMode, modais, clientes, editor de projeto, preservação de ajustes e o menu passaram.');
 }
 main().then(()=>process.exit(0)).catch(e=>{console.error(e);process.exit(1);});

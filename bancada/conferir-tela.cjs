@@ -298,6 +298,20 @@ async function principal() {
     const resumo = await p.$eval('#encaixe-andamento', (n) => n.textContent);
     assert.match(resumo, /conferido pela arte/, `a conferência pela arte não apareceu no resumo (veio "${resumo}")`);
 
+    // O encaixe ensinou: uma modelagem por arquivo, na medida, e a curva da busca.
+    {
+      const banco = new (require('better-sqlite3'))(path.join(pasta, 'dados.db'), { readonly: true });
+      try {
+        const modelagens = banco.prepare('SELECT nome, largura, altura, contorno FROM encaixe_modelagens ORDER BY nome').all();
+        assert.deepEqual(modelagens.map((m) => `${m.nome} ${m.largura.toFixed(1)}x${m.altura.toFixed(1)}`),
+          ['peca-a 5.1x6.8', 'peca-b 4.2x4.2', 'peca-c 6.8x3.4'], 'cada arquivo tinha que virar uma modelagem');
+        assert.equal(JSON.parse(modelagens[0].contorno).length, 48);
+        const tempo = banco.prepare('SELECT * FROM encaixe_tempos').get();
+        assert.ok(tempo && JSON.parse(tempo.curva).length > 0, 'a curva da busca tinha que ficar guardada');
+        assert.equal(tempo.formatos, 3);
+      } finally { banco.close(); }
+    }
+
     // O risco é desenhado: um canvas do tamanho do rolo, e não o padrão de 300x150.
     const risco = await p.$eval('#encaixe-canvas', (c) => `${c.width}x${c.height}`);
     assert.notEqual(risco, '300x150', 'o risco não foi desenhado');
@@ -459,6 +473,14 @@ async function principal() {
     assert.match(linhaDoTiff, /peca-d[^|]*\|[^|]*5,1 × 6,8 cm/,
       `o TIFF tinha que entrar com a medida que o dpi dele manda (veio "${linhaDoTiff}")`);
 
+    /** Dois cliques de verdade na linha `qual` (negativo conta do fim). */
+    const abrirPeca = async (qual) => {
+      const linhas = await p.$$('#encaixe-pecas-body [data-peca]');
+      await linhas.at(qual).click({ count: 2 });
+      await esperar(400);
+      assert.ok(!(await p.$('#modal-peca.hidden')), 'dois cliques na linha tinham que abrir a janela da peça');
+    };
+
     /*
      * ---- 6. a cor direta, do jeito do Corel ----
      *
@@ -474,14 +496,9 @@ async function principal() {
     if (!tiff.ehCmyk) {
       console.log('  (sem o perfil de impressão nesta máquina: a cor direta foi pulada)');
     } else {
-      // A gaveta da peça abre primeiro: o botão mora dentro dela, e texto
-      // escondido não aparece no `innerText`.
-      await p.evaluate(() => {
-        const setas = [...document.querySelectorAll('[data-abrir-peca]')];
-        setas[setas.length - 1].click();
-      });
-      await esperar(400);
-      assert.match(await p.$eval('#encaixe-pecas-body', (n) => n.innerText), /Cor direta/,
+      // O botão mora na janela da peça, que abre com dois cliques na linha.
+      await abrirPeca(-1);
+      assert.match(await p.$eval('#modal-peca-corpo', (n) => n.innerText), /Cor direta/,
         'a peça que veio de CMYK tinha que oferecer a cor direta');
 
       await p.evaluate(() => {
@@ -497,6 +514,9 @@ async function principal() {
       });
       assert.equal(ligada, 'true', 'o botão da cor direta tinha que ficar ligado');
 
+      await p.click('#btn-fechar-peca');
+      await esperar(300);
+
       // E a peça continua sendo a mesma peça: a medida não se mexe quando o
       // que muda é a cor.
       const listaDepois = (await p.$eval('#encaixe-pecas-body', (n) => n.innerText))
@@ -506,20 +526,25 @@ async function principal() {
     }
 
     /*
-     * ---- 7. o × tira a peça da lista ----
+     * ---- 7. a janela da peça: dois cliques abrem, e é nela que se tira ----
      *
-     * O botão mora DENTRO da linha que marca a peça, e a linha tem ouvinte
-     * próprio. Isso já deixou o × sem efeito nenhum: o clique era engolido pelo
-     * guarda da linha e o código que tira a peça ficava inalcançável. Um clique
-     * de verdade é a única coisa que pega isso — o `tsc` passa, o build passa,
-     * e a peça continua na tela.
+     * Um clique só não faz nada (nem marca, nem abre). Cliques de verdade, pelo
+     * mouse: o `tsc` e o build passam mesmo com o ouvinte engolindo o clique.
      */
     const antesDoX = Number((await p.$eval('#encaixe-contagem', (n) => n.textContent)).match(/^\d+/)[0]);
-    await p.evaluate(() => document.querySelector('[data-del-peca]').click());
+    await (await p.$('#encaixe-pecas-body [data-peca]')).click();
+    await esperar(300);
+    assert.ok(await p.$('#modal-peca.hidden'), 'um clique só não pode abrir a janela da peça');
+    await abrirPeca(0);
+    await p.click('[data-giro-peca="livre"]');
+    assert.equal(await p.$eval('[data-giro-peca="livre"]', (b) => b.getAttribute('aria-pressed')), 'true',
+      'o giro escolhido na janela da peça tinha que ficar aceso');
+    await p.click('[data-giro-peca="padrao"]');
+    await p.click('[data-del-peca]');
     await esperar(600);
     const depoisDoX = Number((await p.$eval('#encaixe-contagem', (n) => n.textContent)).match(/^\d+/)[0]);
     assert.equal(depoisDoX, antesDoX - 1,
-      `o × tinha que tirar a peça da lista (eram ${antesDoX}, ficaram ${depoisDoX})`);
+      `Tirar do encaixe tinha que tirar a peça da lista (eram ${antesDoX}, ficaram ${depoisDoX})`);
 
     /*
      * ---- 8. arquivo que chega com o Optmizar rodando vai para a fila ----
@@ -576,38 +601,34 @@ async function principal() {
     /*
      * ---- 10. a mesma quantidade em várias peças de uma vez ----
      *
-     * Cliente manda 50 artes, 40 de cada: digitar 40 em cinquenta linhas era o
-     * jeito. Sem nada marcado, "Qtd de cada" vale para a lista inteira; com
-     * linhas marcadas, só para elas. "Marcar todas" fica na barra da seleção.
+     * Cliente manda 50 artes, 40 de cada. O campo fica na janela do Optmizar
+     * e vale para a lista inteira ao confirmar; vazio, cada arquivo fica com a
+     * quantidade dele. A conta do topo da janela já mostra o resultado.
      */
-    const contar = () => p.$eval('#encaixe-contagem', (n) => n.textContent.trim());
-    const botaoQtd = () => p.$eval('#btn-encaixe-qtd-todas', (n) => n.textContent.trim());
-    const aplicarQtd = (n) => p.evaluate((valor) => {
-      const campo = document.getElementById('encaixe-qtd-todas');
-      campo.value = String(valor);
-      campo.dispatchEvent(new Event('input', { bubbles: true }));
-      document.getElementById('btn-encaixe-qtd-todas').click();
-    }, n);
     const linhasNaLista = depoisDoArraste;
-
-    assert.equal(await botaoQtd(), `Aplicar em todas (${linhasNaLista})`);
-    await aplicarQtd(4);
+    const contaDaJanela = () => p.$eval('#ajustes-contagem', (n) => n.textContent.trim());
+    const digitarQtd = (n) => p.evaluate((valor) => {
+      const campo = document.getElementById('encaixe-qtd-todas');
+      campo.value = valor;
+      campo.dispatchEvent(new Event('input', { bubbles: true }));
+    }, n);
+    // Com encaixe na tela o botão é o Complementar; o "de novo" abre a janela sempre.
+    await p.evaluate(() => {
+      const deNovo = document.getElementById('btn-optmizar-de-novo');
+      (deNovo.classList.contains('hidden') ? document.getElementById('btn-encaixar') : deNovo).click();
+    });
     await esperar(300);
-    assert.match(await contar(), new RegExp(`^${linhasNaLista} · ${linhasNaLista * 4} cóp`),
-      `sem nada marcado, a quantidade tinha que ir para todas (veio "${await contar()}")`);
-
-    await p.evaluate(() => document.querySelector('[data-sel-peca]').click());
-    await esperar(300);
-    assert.equal(await botaoQtd(), 'Aplicar na marcada');
-    await aplicarQtd(2);
-    await esperar(300);
-    assert.match(await contar(), new RegExp(`^${linhasNaLista} · ${(linhasNaLista - 1) * 4 + 2} cóp`),
-      `com uma marcada, só ela tinha que mudar (veio "${await contar()}")`);
-
-    await p.evaluate(() => document.getElementById('btn-encaixe-marcar-todas').click());
-    await esperar(300);
-    assert.equal(await botaoQtd(), `Aplicar nas ${linhasNaLista} marcadas`);
-    assert.match(await p.$eval('#encaixe-grupo-conta', (n) => n.textContent), new RegExp(`^${linhasNaLista} peças marcadas`));
+    const contaDeAntes = await contaDaJanela();
+    await digitarQtd('4');
+    assert.match(await contaDaJanela(), new RegExp(`· ${linhasNaLista * 4} peças`), 'a quantidade tinha que valer para todos');
+    await digitarQtd('');
+    assert.equal(await contaDaJanela(), contaDeAntes, 'vazia, cada arquivo fica com a quantidade dele');
+    await digitarQtd('2');
+    await p.evaluate(() => document.getElementById('btn-ajustes-optmizar').click());
+    await esperar(400);
+    assert.match(await p.$eval('#encaixe-contagem', (n) => n.textContent.trim()),
+      new RegExp(`^${linhasNaLista} · ${linhasNaLista * 2} cóp`), 'ao confirmar, a quantidade tinha que ir para a lista');
+    await esperar(16000);
 
     /*
      * ---- 11. o Digitalizar abre TIFF ----
@@ -631,6 +652,15 @@ async function principal() {
     await esperar(5000);
     assert.equal(await janela(), null, 'o TIFF no Digitalizar não pode abrir janela de erro');
     assert.ok(await p.$('#digitalizar-tela'), 'o Digitalizar tinha que abrir o TIFF');
+    // Medido, o risco vai direto para a lista do Encaixe.
+    await p.type('input[aria-label="Medida da peça 1 em centímetros"]', '20');
+    await esperar(400);
+    await p.evaluate(() => [...document.querySelectorAll('button')]
+      .find((b) => b.textContent.includes('Mandar para o Encaixe')).click());
+    await esperar(3000);
+    assert.match(p.url(), /\/encaixe$/, `mandar tinha que abrir o Encaixe (está em ${p.url()})`);
+    assert.match(await p.$eval('#encaixe-pecas-body', (n) => n.innerText), /× 20,0 cm/,
+      'a peça digitalizada tinha que entrar com os 20 cm de altura informados');
 
     /*
      * ---- 12. o projeto da Galeria aceita TIFF ----
@@ -666,81 +696,16 @@ async function principal() {
     assert.deepEqual(medidaNoProjeto, ['5.08', '6.77'],
       `a arte TIFF tinha que entrar no projeto com 5,08 × 6,77 cm (veio ${medidaNoProjeto.join(' × ')})`);
 
-    /*
-     * ---- 13. o molde graduado: o PLT com o .adsx do mesmo modelo ----
-     *
-     * O PLT da Audaces traz o contorno de cada tamanho; o .adsx (um ZIP com o
-     * data.xml) diz a medida de cada peça em cada tamanho, e é por ela que os
-     * contornos são casados. Aqui: frente e costas sobrepostas em 4 tamanhos e
-     * um bolso que não muda. A conferência tem de mostrar as 3 peças, e criar
-     * tem de abrir a Montagem com a grade P/M/G/GG.
-     */
-    const PLU = 400;
-    const grade = ['P', 'M', 'G', 'GG'];
-    const contornos = [];
-    for (let k = 0; k < 4; k++) {
-      const W = 20 + k;
-      const Hf = 30 + k;
-      const Hc = 32 + k;
-      contornos.push([[0, 0], [W, 0], [W, Hf], [0, Hf], [0, Hf * 0.6], [3, Hf * 0.5], [0, Hf * 0.4]]);
-      contornos.push([[0, 0], [W, 0], [W, Hc * 0.4], [W - 3, Hc * 0.5], [W, Hc * 0.6], [W, Hc], [0, Hc]]);
-    }
-    contornos.push([[50, 0], [60, 0], [60, 10], [50, 10]]);
-    let plt = 'IN;SP1;';
-    for (const c of contornos) {
-      const pts = [...c, c[0]].map(([x, y]) => `${Math.round(x * PLU)},${Math.round(y * PLU)}`);
-      plt += `PU${pts[0]};PD ${pts.slice(1).join(' ')};`;
-    }
-    const arquivoPlt = path.join(pasta, 'ARD.TESTE.plt');
-    fs.writeFileSync(arquivoPlt, plt, 'latin1');
-
-    const medida = (nome, w, h) => `<SIZE_P NAME_SP="${nome}"><WIDTH_SP>${w}</WIDTH_SP><HEIGHT_SP>${h}</HEIGHT_SP></SIZE_P>`;
-    const peca = (nome, f) => `<PATTERN NAME_P="${nome}"><DESC_P> </DESC_P><QT_MOD>1</QT_MOD><SIZES_P><BASE_NAME>"M"</BASE_NAME>${grade.map((t, k) => medida(t, ...f(k))).join('')}</SIZES_P></PATTERN>`;
-    const dataXml = `<?xml version="1.0" encoding="iso-8859-1"?><DATA_FILE_AUDACES><MODEL NAME_M="ARD.TESTE"><SIZES_M>${grade.map((t) => `<SIZE_M NAME_SP="${t}"></SIZE_M>`).join('')}</SIZES_M><PATTERNS>`
-      + peca('FRENTE', (k) => [20 + k, 30 + k]) + peca('COSTAS', (k) => [20 + k, 32 + k]) + peca('BOLSO2X', () => [10, 10])
-      + '</PATTERNS></MODEL></DATA_FILE_AUDACES>';
-    const zlib = require('node:zlib');
-    const dados = Buffer.from(dataXml, 'latin1');
-    const comprimido = zlib.deflateRawSync(dados);
-    const nomeZip = Buffer.from('data.xml');
-    const local = Buffer.alloc(30);
-    local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(8, 8); local.writeUInt32LE(comprimido.length, 18);
-    local.writeUInt32LE(dados.length, 22); local.writeUInt16LE(nomeZip.length, 26);
-    const central = Buffer.alloc(46);
-    central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(8, 10); central.writeUInt32LE(comprimido.length, 20);
-    central.writeUInt32LE(dados.length, 24); central.writeUInt16LE(nomeZip.length, 28); central.writeUInt32LE(0, 42);
-    const fimZip = Buffer.alloc(22);
-    fimZip.writeUInt32LE(0x06054b50, 0); fimZip.writeUInt16LE(1, 8); fimZip.writeUInt16LE(1, 10);
-    fimZip.writeUInt32LE(46 + nomeZip.length, 12); fimZip.writeUInt32LE(30 + nomeZip.length + comprimido.length, 16);
-    const arquivoAdsx = path.join(pasta, 'ARD.TESTE.adsx');
-    fs.writeFileSync(arquivoAdsx, Buffer.concat([local, nomeZip, comprimido, central, nomeZip, fimZip]));
-
-    await p.goto(`http://127.0.0.1:${porta}/moldes`, { waitUntil: 'networkidle2' });
-    await esperar(900);
-    await (await p.$('input[aria-label="Arquivos do molde graduado"]')).uploadFile(arquivoPlt, arquivoAdsx);
-    await esperar(2500);
-    const naConferencia = await p.$$eval('ul[aria-label="As peças"] li', (ns) => ns.map((n) => n.innerText.replace(/\s+/g, ' ')));
-    assert.equal(naConferencia.length, 3, `a conferência tinha que mostrar 3 peças (veio: ${naConferencia.join(' / ')})`);
-    assert.ok(naConferencia.some((l) => /BOLSO ×2/.test(l)), `o bolso com a quantidade do nome (veio: ${naConferencia.join(' / ')})`);
-    assert.ok(naConferencia.every((l) => /4 tamanhos/.test(l)), `toda peça com os 4 tamanhos (veio: ${naConferencia.join(' / ')})`);
-    await p.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Criar molde').click());
-    await esperar(3000);
-    assert.match(p.url(), /\/montagem\?molde=\d+/, `criar tinha que abrir a Montagem (está em ${p.url()})`);
-    const chips = await p.evaluate(() => document.body.innerText);
-    for (const t of grade) assert.ok(new RegExp(`\\b${t}\\b`).test(chips), `a Montagem tinha que mostrar o tamanho ${t}`);
-    assert.equal(await janela(), null, 'importar o graduado não pode abrir janela de erro');
-
     assert.equal(problemas.length, 0, 'a tela acusou:\n  ' + problemas.slice(0, 5).join('\n  '));
 
     console.log(`OK — três artes entraram, o encaixe saiu (${stats.trim()}), o risco foi desenhado`
       + ` (${risco}), o PDF foi gravado onde a tela mandou, o complemento pôs a arte da Galeria`
       + ` nos vãos e desfez, o TIFF entrou pela conversão`
-      + `, o × tirou a peça (${antesDoX} → ${depoisDoX})`
+      + `, a janela da peça tirou a peça (${antesDoX} → ${depoisDoX})`
       + `, o arquivo da fila entrou depois da busca (${depoisDoX} → ${depoisDaFila})`
       + `, o TIFF arrastado sem tipo entrou (${depoisDaFila} → ${depoisDoArraste})`
-      + ', a quantidade foi para todas, para a marcada e o "Marcar todas" marcou,'
-      + ', o TIFF abriu no Digitalizar e entrou no projeto da Galeria,'
-      + ' e o PLT graduado com o .adsx virou um molde de 3 peças em P/M/G/GG.');
+      + ', a quantidade foi para todas'
+      + ', o TIFF abriu no Digitalizar e foi para o Encaixe, e entrou no projeto da Galeria.');
   } finally {
     if (navegador) await navegador.close().catch(() => {});
     servidor.kill();

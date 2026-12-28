@@ -8,7 +8,7 @@
  * "sistema" segue o Windows e muda junto com ele.
  *
  * O destaque vem junto com o tema: laranja no escuro, azul (o oposto do
- * laranja) no claro. A tira CMYK da barra é de todos — ver `.menu-tira`.
+ * laranja) no claro.
  *
  * Quem pinta é o CSS: o `<html>` ganha `data-tema`, e `estilo/tokens.css`
  * troca os tokens pelo atributo. Nenhuma tela precisa saber o que está

@@ -123,7 +123,7 @@ function PainelDiagnostico({ retrato, aoFechar }: { retrato: RetratoDoDiagnostic
 
   return (
     <aside
-      className="animar-entrada fixed top-[108px] right-4 z-[85] flex max-h-[calc(100vh-130px)] w-[352px] flex-col overflow-hidden rounded-xl border border-linha bg-painel shadow-[0_18px_50px_-12px_rgba(0,0,0,0.55)]"
+      className="animar-entrada fixed top-[156px] right-4 z-[85] flex max-h-[calc(100vh-178px)] w-[352px] flex-col overflow-hidden rounded-xl border border-linha bg-painel shadow-[0_18px_50px_-12px_rgba(0,0,0,0.55)]"
       aria-label="Diagnóstico do motor"
     >
       <div className="flex items-start gap-3 border-b border-linha px-4 pt-3.5 pb-3">

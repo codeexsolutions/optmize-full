@@ -76,6 +76,7 @@
 
 const express = require("express");
 const { permitirExportacao } = require("./uso");
+const motor = require("./motor-rip");
 const PDFDocument = require("pdfkit");
 const crypto = require("crypto");
 const fs = require("fs");
@@ -210,6 +211,7 @@ router.post("/arte", express.raw({ limit: "400mb", type: () => true }), async (r
   guardadas.criadaEm = Date.now();
   // Reenviar a mesma chave substitui a arte: o que valia da anterior não vale.
   esquecerPreparada(guardadas, chave);
+  fs.rmSync(`${arquivo}.srgb.png`, { force: true });
   if (pngComAlfa(req.body)) guardadas.comAlfa.add(chave);
   else guardadas.comAlfa.delete(chave);
   const giro = Number(req.query.giro) || 0;
@@ -474,8 +476,8 @@ function pngComAlfa(bytes) {
  * Um canal de imagem para o PDF: pixels crus, comprimidos com Flate.
  *
  * Sem `/DecodeParms`, e é esse o ponto — ver "POR QUE OS PIXELS VÃO CRUS", lá
- * em cima. Nível 1 na compressão porque este fluxo só vive até o PDF, e cada
- * nível acima custa tempo para ganhar pouco; não há perda em nível nenhum.
+ * em cima. O nível é o `NIVEL_DO_FLATE` (6), logo abaixo; não há perda em
+ * nível nenhum.
  *
  * A compressão é ASSÍNCRONA: roda nas threads do libuv, e não na linha
  * principal. Síncrona, ela segurava o servidor inteiro por mais de um segundo
@@ -554,9 +556,35 @@ async function adler32(dados) {
   return ((b << 16) | a) >>> 0;
 }
 
+/*
+ * O NÍVEL DO FLATE: 6, E NÃO MAIS 1 (2026-11-18). "Os PDFs estão muito
+ * pesados." O Flate não perde nada em nível nenhum (os pixels que o RIP abre
+ * são os mesmos, byte a byte); o nível só troca tempo de exportação por
+ * tamanho de arquivo. Medido em artes da produção (6499x8742, 57 MP):
+ *
+ *   nível 1   3,44 MB  132 ms      nível 6   2,61 MB  655 ms
+ *   nível 9   2,60 MB  1006 ms
+ *
+ * e de 15% a 44% menor conforme a arte. O 6 leva quase todo o ganho do 9 com
+ * 60% do tempo, e o tempo ainda se divide entre os núcleos (pedaços em
+ * paralelo, acima). `OPTMIZE_PDF_FLATE` troca (1 a 9).
+ *
+ * O QUE ISTO NÃO FAZ: deixar a RIPAGEM mais rápida. O RIP descomprime e
+ * processa os mesmos pixels em qualquer nível; o tempo dele é dos PIXELS (ver
+ * "O PDF LEVA ATÉ 300 DPI"). Isto encurta cópia, envio e disco.
+ */
+const NIVEL_DO_FLATE = (() => {
+  const valor = Number(process.env.OPTMIZE_PDF_FLATE);
+  return Number.isInteger(valor) && valor >= 1 && valor <= 9 ? valor : 6;
+})();
+// O segundo byte do cabeçalho zlib diz o nível (só informativo para quem lê)
+// e fecha a conta de conferência do cabeçalho: (0x78 << 8 | byte) % 31 === 0.
+const CABECALHO_DO_FLATE = Buffer.from([0x78,
+  NIVEL_DO_FLATE === 1 ? 0x01 : NIVEL_DO_FLATE <= 5 ? 0x5e : NIVEL_DO_FLATE === 6 ? 0x9c : 0xda]);
+
 async function comprimir(pixels) {
   if (pixels.length <= PEDACO_DO_FLATE || AO_MESMO_TEMPO === 1) {
-    return naVez(() => comprimirInteiro(pixels, { level: 1 }));
+    return naVez(() => comprimirInteiro(pixels, { level: NIVEL_DO_FLATE }));
   }
   const trechos = [];
   for (let i = 0; i < pixels.length; i += PEDACO_DO_FLATE) {
@@ -564,15 +592,15 @@ async function comprimir(pixels) {
   }
   const [comprimidos, soma] = await Promise.all([
     Promise.all(trechos.map((trecho, k) => naVez(() => comprimirTrecho(trecho, {
-      level: 1,
+      level: NIVEL_DO_FLATE,
       finishFlush: k < trechos.length - 1 ? zlib.constants.Z_SYNC_FLUSH : zlib.constants.Z_FINISH,
     })))),
     adler32(pixels),
   ]);
   const rabo = Buffer.alloc(4);
   rabo.writeUInt32BE(soma);
-  // 78 01: o cabeçalho que o zlib escreve no nível 1 (sem dicionário).
-  return Buffer.concat([Buffer.from([0x78, 0x01]), ...comprimidos, rabo]);
+  // O cabeçalho que o próprio zlib escreveria neste nível (sem dicionário).
+  return Buffer.concat([CABECALHO_DO_FLATE, ...comprimidos, rabo]);
 }
 
 async function canalCru(pixels, largura, altura, cores) {
@@ -1121,7 +1149,9 @@ async function arteLegivel(bytes) {
       return true;
     }
     const meta = await sharp(bytes, { limitInputPixels: false }).metadata();
-    return meta.width > 0 && meta.height > 0;
+    // Só o que o motor também abre; o resto (AVIF, HEIC) vem desenhado da tela.
+    return meta.width > 0 && meta.height > 0
+      && (MONTAR_AQUI || ["png", "jpeg", "webp", "tiff", "gif"].includes(meta.format));
   } catch {
     return false;
   }
@@ -1530,16 +1560,146 @@ router.get("/pdf-andamento", (req, res) => {
   res.json(andamentos.get(String(req.query.pedido || "")) || {});
 });
 
-router.post("/pdf", async (req, res) => {
+/*
+ * ===========================================================================
+ * QUEM FAZ O ARQUIVO É O MOTOR DO THEORYRIP (2026-12-28)
+ * ===========================================================================
+ *
+ * "Use o motor inteiramente do TheoryRip: esse programa vai exportar e vai
+ * ripar." O `montarPdf`, acima, era quem montava o PDF; agora ele só serve de
+ * régua para a bancada (`conferir-motor.cjs` compara os dois ponto a ponto) e
+ * de saída de emergência: `OPTMIZE_PDF_ANTIGO=1` volta a usá-lo no PDF.
+ *
+ * As duas saídas leem o mesmo pedido, com as artes já na sessão:
+ *   /pdf   o PDF em tamanho real, que volta para a tela gravar;
+ *   /rip   o arquivo da impressora, gravado direto na pasta dos ripados. A
+ *          resposta vem na hora e o fim aparece em `/pdf-andamento`.
+ */
+const MONTAR_AQUI = process.env.OPTMIZE_PDF_ANTIGO === "1";
+
+/** O encaixe em milímetros, uma folha por página, como o motor lê. */
+function folhasParaOMotor({ posicoes, consumo, bordas, giroDe }) {
+  return paginasDoEncaixe(posicoes, consumo).map((pagina) => ({
+    comprimento: (pagina.fundo - pagina.topo) * 10,
+    pecas: pagina.posicoes.map((pos) => {
+      const voltas = pos.bordaChave && bordas ? bordas[pos.bordaChave] : null;
+      const cor = /^#[0-9a-f]{6}$/i.test(String(pos.bordaCor || "")) ? String(pos.bordaCor) : "#000000";
+      return {
+        chave: String(pos.chave),
+        giro: giroDaPosicao(pos) ?? giroDe(pos.chave),
+        x: pos.x * 10,
+        y: (pos.y - pagina.topo) * 10,
+        w: pos.largura * 10,
+        h: pos.altura * 10,
+        borda: Number(pos.borda) > 0 && Array.isArray(voltas) ? {
+          mm: Number(pos.borda) * 10,
+          cor: [1, 3, 5].map((i) => parseInt(cor.slice(i, i + 2), 16)),
+          voltas: voltas.filter(Array.isArray).map((v) => v.map((n) => Number(n) || 0)),
+        } : null,
+      };
+    }),
+    siglas: pagina.posicoes.filter((pos) => pos.marca).map(({ marca }) => ({
+      texto: marca.texto, x: marca.x * 10, y: (marca.y - pagina.topo) * 10, altura: marca.alturaCm * 10,
+    })),
+  }));
+}
+
+/**
+ * CMYK SEM PERFIL VAI PARA O MOTOR JÁ EM sRGB. Sem saber de que impressora são
+ * os números, o motor usa a fórmula ingênua, e o azul sai vivo demais: é o "a
+ * gola muda de cor" da produção. O sharp supõe um offset comum, que é a cor
+ * com que as lojas sempre imprimiram essas artes. Com perfil dentro do arquivo
+ * o motor o respeita, e com tintas a mais (branco, verniz) só ele as lê.
+ */
+async function arteParaOMotor(arquivo) {
+  const meta = await sharp(arquivo, { limitInputPixels: false }).metadata().catch(() => null);
+  if (!meta || meta.space !== "cmyk" || meta.icc || meta.channels !== 4) return arquivo;
+  const pronta = `${arquivo}.srgb.png`;
+  if (!fs.existsSync(pronta)) {
+    await sharp(arquivo, { limitInputPixels: false }).autoOrient().toColourspace("srgb")
+      .png({ compressionLevel: 1 }).toFile(`${pronta}.parte`);
+    fs.renameSync(`${pronta}.parte`, pronta);
+  }
+  return pronta;
+}
+
+/** Como parar cada ripagem em curso, pelo pedido dela. */
+const ripando = new Map();
+/** O fim de uma ripagem fica guardado até a tela perguntar; depois de um tempo, some. */
+function guardarFim(pedido, estado) {
+  andamentos.set(pedido, estado);
+  setTimeout(() => { if (andamentos.get(pedido) === estado) andamentos.delete(pedido); }, VALIDADE_MS).unref();
+}
+
+router.get("/motor", async (_req, res) => {
+  try {
+    res.json({ ...(await motor.catalogo()), pasta: motor.pastaDeSaida() });
+  } catch (erro) {
+    res.status(500).json({ error: erro.message });
+  }
+});
+
+router.post("/perfil", express.raw({ limit: "50mb", type: () => true }), async (req, res) => {
+  try {
+    if (!req.body || !req.body.length) throw new Error("O arquivo do perfil está vazio.");
+    res.json({ caminho: await motor.guardarPerfil(req.query.nome, req.body) });
+  } catch (erro) {
+    res.status(400).json({ error: erro.message });
+  }
+});
+
+router.post("/rip-cancelar", (req, res) => {
+  const cancelar = ripando.get(String(req.body && req.body.pedido || ""));
+  if (cancelar) cancelar();
+  res.json({ cancelado: !!cancelar });
+});
+
+router.post("/ripados", (req, res) => {
+  try {
+    motor.mostrarRipado(req.body && req.body.arquivo);
+    res.json({ ok: true });
+  } catch (erro) {
+    res.status(400).json({ error: erro.message });
+  }
+});
+
+router.post("/pasta-de-saida", (req, res) => {
+  try {
+    res.json({ pasta: motor.escolherPastaDeSaida(req.body && req.body.pasta) });
+  } catch (erro) {
+    res.status(400).json({ error: erro.message });
+  }
+});
+
+router.post("/pdf", (req, res) => exportar(req, res, "pdf"));
+router.post("/rip", (req, res) => exportar(req, res, "rip"));
+
+async function exportar(req, res, saida) {
   limparAntigas();
   const pedido = String(req.body && req.body.pedido || "");
   const andar = (estado) => { if (pedido) andamentos.set(pedido, estado); };
   const { larguraTecido, consumo, imagens, posicoes, nome } = req.body || {};
+
+  // O modo e o perfil têm de ser dos que o programa ofereceu: o caminho veio pela rede.
+  let modo = null;
+  if (saida === "rip") {
+    if (!pedido) return res.status(400).json({ error: "Faltou identificar a ripagem." });
+    try {
+      const { modos, perfis } = await motor.catalogo();
+      modo = modos.find((m) => m.id === req.body.modo);
+      if (!modo) return res.status(400).json({ error: "Escolha a saída do RIP." });
+      if (req.body.icc && !perfis.some((p) => p.caminho === req.body.icc)) {
+        return res.status(400).json({ error: "O perfil de cor escolhido não está mais neste computador. Escolha outro." });
+      }
+    } catch (erro) {
+      return res.status(500).json({ error: erro.message });
+    }
+  }
   // As faixas do "Contorno em volta das peças", em vetor (ver `desenharBordaVetorial`).
   const bordas = req.body && req.body.bordas && typeof req.body.bordas === "object" ? req.body.bordas : null;
 
   if (!(larguraTecido > 0) || !(consumo > 0) || !Array.isArray(posicoes) || posicoes.length === 0) {
-    return res.status(400).json({ error: "Encaixe inválido para gerar o PDF." });
+    return res.status(400).json({ error: "Encaixe inválido para exportar." });
   }
 
   // A sigla do pedido só passa bem formada (ver `marcaLimpa`); a que não
@@ -1614,13 +1774,13 @@ router.post("/pdf", async (req, res) => {
     if (arquivo) doDisco.set(img.chave, arquivo);
   });
   if (daMemoria.size === 0 && doDisco.size === 0) {
-    return res.status(400).json({ error: "Nenhuma imagem de peça chegou para o PDF." });
+    return res.status(400).json({ error: "Nenhuma imagem de peça chegou para exportar." });
   }
   const ausentes = [...new Set(posicoes.map((pos) => pos.chave))]
     .filter((chave) => !daMemoria.has(chave)
       && (!doDisco.has(chave) || !fs.existsSync(doDisco.get(chave))));
   if (ausentes.length) {
-    return res.status(400).json({ error: `Faltam artes para o PDF: ${ausentes.join(", ")}. Exporte novamente.` });
+    return res.status(400).json({ error: `Faltam artes para exportar: ${ausentes.join(", ")}. Exporte novamente.` });
   }
 
   // Lê a arte no instante em que ela vai ser embutida, e não antes: é isto que
@@ -1676,6 +1836,65 @@ router.post("/pdf", async (req, res) => {
     ? Math.max(0, ...[...doDisco.keys()].map((chave) => guardadas.versoes.get(chave) || 0))
     : 0;
 
+  /*
+   * O pedido do motor. As artes já estão em disco; as que vieram dentro do
+   * próprio pedido (o jeito curto dos testes) são escritas agora. A pasta de
+   * trabalho dele mora na sessão, e a próxima exportação aproveita o que ele
+   * já preparou.
+   */
+  const pedidoDoMotor = async (pasta, arquivo) => ({
+    saida,
+    destino: arquivo,
+    nome: String(nome || "encaixe"),
+    loja: path.join(guardadas ? guardadas.pasta : pasta, "motor"),
+    largura: larguraTecido * 10,
+    dpi: DPI_MAXIMO,
+    fonte: FONTE_DA_SIGLA,
+    artes: await Promise.all([...new Set(posicoes.map((pos) => pos.chave))].map(async (chave, i) => {
+      let origem = doDisco.get(chave);
+      if (daMemoria.has(chave)) {
+        origem = path.join(pasta, `${i}.arte`);
+        fs.writeFileSync(origem, daMemoria.get(chave));
+      }
+      return { chave: String(chave), arquivo: await arteParaOMotor(origem), recorte: arquivoDoRecorte(chave) };
+    })),
+    folhas: folhasParaOMotor({ posicoes, consumo, bordas, giroDe }),
+    ...(modo ? { modo: modo.id, icc: req.body.icc || null, ajustes: req.body.ajustes || {} } : {}),
+  });
+  const contarDoMotor = (a) => andar(a.fase === "preparando"
+    ? { fase: "montando", feitas: a.feitas || 0, total: a.total || 1, preparando: true, parte: a.parte }
+    : { fase: "montando", feitas: posicoes.length, total: posicoes.length, parte: a.parte });
+
+  if (saida === "rip") {
+    let pasta;
+    if (guardadas) { guardadas.emUso = (guardadas.emUso || 0) + 1; guardadas.criadaEm = Date.now(); }
+    andar({ fase: "montando", feitas: 0, total: posicoes.length, preparando: true });
+    res.status(202).json({ ok: true });
+    try {
+      pasta = fs.mkdtempSync(path.join(os.tmpdir(), "optmize-rip-"));
+      const feito = await motor.rodar(await pedidoDoMotor(pasta, motor.lugarDoRipado(nome, modo.extensao)), {
+        aoAndar: contarDoMotor,
+        aoAbrir: (cancelar) => ripando.set(pedido, cancelar),
+      });
+      ripando.delete(pedido); // daqui em diante a metragem é cobrada: não dá mais para desistir
+      andar({ fase: "conferindo" });
+      const cota = await permitirExportacao(comprimentoCm / 100, metrosCaixa, nome);
+      if (!cota.permitido) {
+        feito.arquivos.forEach((f) => fs.rmSync(f, { force: true }));
+        throw new Error(cota.motivo);
+      }
+      guardarFim(pedido, { fase: "pronto", arquivo: path.basename(feito.arquivos[0]), avisos: feito.avisos });
+    } catch (erro) {
+      if (!erro.cancelado) console.error("[encaixe-rip] falhou:", erro);
+      guardarFim(pedido, { fase: "erro", error: erro.message, cancelado: !!erro.cancelado });
+    } finally {
+      ripando.delete(pedido);
+      if (guardadas) { guardadas.emUso--; guardadas.criadaEm = Date.now(); }
+      if (pasta) fs.rmSync(pasta, { recursive: true, force: true });
+    }
+    return;
+  }
+
   let pastaPdf;
   let destino;
   let concluido;
@@ -1686,16 +1905,21 @@ router.post("/pdf", async (req, res) => {
   try {
     pastaPdf = fs.mkdtempSync(path.join(os.tmpdir(), "optmize-pdf-pronto-"));
     const arquivoPdf = path.join(pastaPdf, "encaixe.pdf");
-    destino = fs.createWriteStream(arquivoPdf);
-    concluido = finished(destino);
-    concluido.catch(() => {});
-    andar({ fase: "montando", feitas: 0, total: posicoes.length });
-    await montarPdf({
-      larguraTecido, consumo, posicoes, lerArte, recorteDe, podeTerTransparencia, giroDe, versaoMinima, bordas,
-      aoAndar: (feitas, total) => andar({ fase: "montando", feitas, total }),
-      cacheDe: guardadas ? (chave) => cacheDaArte(guardadas, chave) : null,
-    }, destino);
-    await concluido;
+    if (MONTAR_AQUI) {
+      destino = fs.createWriteStream(arquivoPdf);
+      concluido = finished(destino);
+      concluido.catch(() => {});
+      andar({ fase: "montando", feitas: 0, total: posicoes.length });
+      await montarPdf({
+        larguraTecido, consumo, posicoes, lerArte, recorteDe, podeTerTransparencia, giroDe, versaoMinima, bordas,
+        aoAndar: (feitas, total) => andar({ fase: "montando", feitas, total }),
+        cacheDe: guardadas ? (chave) => cacheDaArte(guardadas, chave) : null,
+      }, destino);
+      await concluido;
+    } else {
+      andar({ fase: "montando", feitas: 0, total: posicoes.length });
+      await motor.rodar(await pedidoDoMotor(pastaPdf, arquivoPdf), { aoAndar: contarDoMotor });
+    }
     andar({ fase: "conferindo" });
     const cota = await permitirExportacao(comprimentoCm / 100, metrosCaixa, nome);
     if (!cota.permitido) {
@@ -1728,12 +1952,14 @@ router.post("/pdf", async (req, res) => {
     }
     if (pastaPdf) fs.rmSync(pastaPdf, { recursive: true, force: true });
   }
-});
+}
 
 module.exports = router;
 // A montagem do documento sai junto com o roteador para a bancada conseguir
 // conferir o PDF sem subir o Express (ver `bancada/conferir-pdf.js`).
 module.exports.montarPdf = montarPdf;
+module.exports.folhasParaOMotor = folhasParaOMotor;
+module.exports.arteParaOMotor = arteParaOMotor;
 module.exports.marcaLimpa = marcaLimpa;
 module.exports.conferirFonteDaSigla = conferirFonteDaSigla;
 module.exports.paginasDoEncaixe = paginasDoEncaixe;

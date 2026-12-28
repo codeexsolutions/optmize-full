@@ -1,15 +1,11 @@
 /**
  * ===========================================================================
- * ALERTA — o aviso do programa, no desenho do CodeEx Flow
+ * ALERTA — o aviso do programa
  * ===========================================================================
  *
- * Vem do `shared/ui/Alert.tsx` do Flow: o ícone que se DESENHA ao abrir (o
- * anel e depois o sinal), o halo da cor do tipo respirando atrás, a superfície
- * de vidro com o fio de luz no topo. Quem já usa o Flow reconhece a caixa.
- *
- * O que muda é a pele: as cores são os tokens daqui (`--danger`, `--success`,
- * `--warn`, `--accent`, em `estilo/tokens.css`), e as animações são CSS puro
- * (`estilo/alerta.css`) — o programa não carrega `framer-motion`.
+ * O desenho é o da porta e o do TheoryRip (pedido do dono, 2026-12-27): caixa
+ * de grafite lisa, um selo redondo com o sinal, que se desenha, título, texto e
+ * botões. As animações são CSS puro (`estilo/alerta.css`).
  *
  * ---------------------------------------------------------------------------
  * AS FORMAS
@@ -46,7 +42,7 @@ export interface OpcoesDoAlerta {
   tipo?: TipoDeAlerta;
   titulo?: string;
   texto?: ReactNode;
-  /** A linha pequena, em versalete, acima do título. */
+  /** A linha pequena, acima do título. */
   kicker?: string;
   confirmar?: string;
   cancelar?: string;
@@ -73,60 +69,33 @@ export interface RespostaDoAlerta {
 }
 
 /* ------------------------------------------------------------------------- */
-/* O ÍCONE QUE SE DESENHA                                                     */
+/* O SELO                                                                     */
 /* ------------------------------------------------------------------------- */
 
-function Icone({ tipo }: { tipo: TipoDeAlerta }) {
+const SINAL: Record<Exclude<TipoDeAlerta, "carregando">, string> = {
+  sucesso: "M5 12.5l4.5 4.5L19 7.5",
+  erro: "M6 6l12 12M18 6 6 18",
+  aviso: "M12 5v9M12 17.5v1.5",
+  info: "M12 5v1.5M12 10v9",
+  pergunta: "M8.5 8.5a3.5 3.5 0 1 1 5 3.2c-1 .5-1.5 1.1-1.5 2.3M12 17.5v1.5",
+};
+
+/** O sinal do tipo num círculo chapado; carregando, o anel que gira. */
+function Selo({ tipo, pequeno = false }: { tipo: TipoDeAlerta; pequeno?: boolean }) {
+  const lado = pequeno ? 16 : 26;
   return (
-    <div className="alerta-icone" aria-hidden="true">
-      <span className="alerta-halo" />
-      <svg viewBox="0 0 60 60" width={78} height={78}>
-        {/*
-          No carregamento o anel não se desenha — ele GIRA. Um anel que se
-          desenha uma vez e para, numa caixa sem botão, é indistinguível de
-          tela travada.
-        */}
+    <span aria-hidden="true" className={`alerta-selo${pequeno ? " pequeno" : ""}${tipo === "carregando" ? " carregando" : ""}`}>
+      <svg viewBox="0 0 24 24" width={lado} height={lado}>
         {tipo === "carregando" ? (
           <>
-            <circle cx="30" cy="30" r="26.5" className="alerta-trilho" />
-            <circle cx="30" cy="30" r="26.5" className="alerta-gira" strokeDasharray="42 125" />
+            <circle cx="12" cy="12" r="9" className="alerta-trilho" />
+            <circle cx="12" cy="12" r="9" className="alerta-gira" strokeDasharray="14 43" />
           </>
-        ) : (
-          <circle cx="30" cy="30" r="26.5" className="alerta-anel" />
-        )}
-        {tipo === "sucesso" && <polyline className="alerta-sinal" points="19,31 27,39 42,22" />}
-        {tipo === "erro" && (
-          <>
-            <line className="alerta-sinal" x1="21" y1="21" x2="39" y2="39" />
-            <line className="alerta-sinal alerta-sinal-2" x1="39" y1="21" x2="21" y2="39" />
-          </>
-        )}
-        {tipo === "aviso" && (
-          <>
-            <line className="alerta-sinal" x1="30" y1="18" x2="30" y2="34" />
-            <circle className="alerta-ponto" cx="30" cy="42" r="2.6" />
-          </>
-        )}
-        {tipo === "info" && (
-          <>
-            <circle className="alerta-ponto" cx="30" cy="20" r="2.6" />
-            <line className="alerta-sinal" x1="30" y1="28" x2="30" y2="42" />
-          </>
-        )}
-        {tipo === "pergunta" && (
-          <>
-            <path className="alerta-sinal" d="M23 24a7 7 0 0 1 13 2c0 5-6 5-6 9" />
-            <circle className="alerta-ponto" cx="30" cy="42" r="2.6" />
-          </>
-        )}
+        ) : <path pathLength={1} d={SINAL[tipo]} />}
       </svg>
-    </div>
+    </span>
   );
 }
-
-const SINAL_DO_TOAST: Record<TipoDeAlerta, string> = {
-  sucesso: "✓", erro: "✕", aviso: "!", info: "i", pergunta: "?", carregando: "",
-};
 
 /* ------------------------------------------------------------------------- */
 /* A CAIXA                                                                    */
@@ -188,14 +157,11 @@ function Caixa({
         data-tipo={tipo}
         className={`alerta-caixa${fechando ? " fechando" : ""}`}
       >
-        <span aria-hidden="true" className="alerta-brilho" />
-        <span aria-hidden="true" className="alerta-fio" />
-
         {!travado && opcoes.cancelavel && (
           <button type="button" aria-label="Fechar" onClick={aoCancelar} className="alerta-x">✕</button>
         )}
 
-        <Icone tipo={tipo} />
+        <Selo tipo={tipo} />
 
         {opcoes.kicker && <p className="alerta-kicker">{opcoes.kicker}</p>}
         {opcoes.titulo && <h2 className="alerta-titulo">{opcoes.titulo}</h2>}
@@ -251,26 +217,14 @@ function Caixa({
 
 function Toast({ opcoes, fechando, aoFechar }: { opcoes: OpcoesDoAlerta; fechando: boolean; aoFechar: () => void }) {
   const tipo = opcoes.tipo ?? "info";
-  const tempo = opcoes.tempo ?? 4000;
   return (
     <div role="status" data-tipo={tipo} className={`alerta-toast${fechando ? " fechando" : ""}`}>
-      <span aria-hidden="true" className="alerta-toast-faixa" />
-      <span aria-hidden="true" className="alerta-toast-sinal">
-        {tipo === "carregando" ? (
-          <svg viewBox="0 0 24 24" width={15} height={15}>
-            <circle cx="12" cy="12" r="9" className="alerta-trilho" />
-            <circle cx="12" cy="12" r="9" className="alerta-gira" strokeDasharray="14 43" />
-          </svg>
-        ) : SINAL_DO_TOAST[tipo]}
-      </span>
+      <Selo tipo={tipo} pequeno />
       <div className="alerta-toast-corpo">
         {opcoes.titulo && <div className="alerta-toast-titulo">{opcoes.titulo}</div>}
         {opcoes.texto && <div className="alerta-toast-texto">{opcoes.texto}</div>}
       </div>
       <button type="button" aria-label="Fechar" onClick={aoFechar} className="alerta-toast-x">✕</button>
-      {tempo > 0 && (
-        <span aria-hidden="true" className="alerta-toast-tempo" style={{ animationDuration: `${tempo}ms` }} />
-      )}
     </div>
   );
 }

@@ -275,8 +275,7 @@ caso("nenhuma entrada do Encaixe pergunta o pedido: tudo cai no do último lote"
     "De qual pedido são estas peças?", "a escolha do pedido foi fechada"]) {
     assert.ok(!codigo.includes(resto), `controlador.js ainda tem "${resto}"`);
   }
-  for (const arquivo of [["src", "producao", "ligacao.ts"], ["src", "producao", "Producao.tsx"],
-    ["src", "telas", "moldes", "EnvioParaEncaixe.tsx"]]) {
+  for (const arquivo of [["src", "producao", "ligacao.ts"], ["src", "producao", "Producao.tsx"]]) {
     const texto = fs.readFileSync(path.join(RAIZ, ...arquivo), "utf8");
     assert.ok(!texto.includes("escolherPedidoDoLote"), `${arquivo.join("/")} ainda escolhe o pedido`);
   }
@@ -358,7 +357,7 @@ caso("o PDF manda a marca de cada peça (a linha está no daPeca da exportação
   const codigo = fs.readFileSync(path.join(RAIZ, "src", "producao", "controlador.js"), "utf8");
   const usos = [...codigo.matchAll(/marcaParaOPdf\(/g)].map((m) => m.index);
   assert.equal(usos.length, 1, "marcaParaOPdf( deve aparecer uma vez só");
-  const funcao = codigo.indexOf("function baixarEncaixeEmPdf(");
+  const funcao = codigo.indexOf("async function tirarEncaixe(");
   const daPeca = codigo.indexOf("const daPeca = ", funcao);
   const primeiroPdf = codigo.indexOf("encaixeApi.pdf(", funcao);
   assert.ok(funcao >= 0 && daPeca > funcao && primeiroPdf > daPeca);

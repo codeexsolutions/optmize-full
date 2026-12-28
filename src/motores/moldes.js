@@ -474,7 +474,10 @@ export function ehQuaseAMesmaCaixa(a, b, folga) {
 export function tirarRepetidos(info, folga) {
   const ficam = [];
   info.forEach((laco) => {
-    const igual = ficam.find((f) => ehQuaseAMesmaCaixa(f.caixa, laco.caixa, folga)
+    // A folga é do desenho inteiro: sem o teto pelo tamanho do laço, letras vizinhas
+    // (o "2" e o "3" de "23CM") passavam por repetidas e sumiam.
+    const daqui = Math.min(folga, Math.max(laco.caixa.maxX - laco.caixa.minX, laco.caixa.maxY - laco.caixa.minY) * 0.05);
+    const igual = ficam.find((f) => ehQuaseAMesmaCaixa(f.caixa, laco.caixa, daqui)
       && Math.abs(f.area - laco.area) <= Math.max(f.area, laco.area) * 0.02);
     if (!igual) ficam.push(laco);
   });
@@ -1973,11 +1976,15 @@ export async function lerMoldesPDF(bytes, unidadeForcada, modo) {
  * Desenha o molde numa imagem de fundo transparente. É isso que deixa o DXF
  * usar o mesmo caminho do PNG: daí em diante o encaixe não sabe (nem precisa
  * saber) se a peça veio de arquivo de CAD ou de uma arte.
+ *
+ * `justo`: sem margem e mais fina, para o risco de corte. A imagem é esticada até
+ * a medida da peça, e a margem deixaria a silhueta uns milímetros menor. O que há
+ * dentro (letra, marca, furo) sai em traço: nenhuma peça é encaixada ali.
  */
-export function moldeParaImagem(molde, cor) {
+export function moldeParaImagem(molde, cor, { justo = false } = {}) {
   const maiorLado = Math.max(molde.largura, molde.altura);
-  const escala = Math.max(3, Math.min(14, 900 / maiorLado)); // pixels por cm
-  const margem = 2;
+  const escala = justo ? Math.min(20, 2400 / maiorLado) : Math.max(3, Math.min(14, 900 / maiorLado)); // pixels por cm
+  const margem = justo ? 0 : 2;
   const largura = Math.max(4, Math.ceil(molde.largura * escala) + margem * 2);
   const altura = Math.max(4, Math.ceil(molde.altura * escala) + margem * 2);
 
@@ -1997,7 +2004,7 @@ export function moldeParaImagem(molde, cor) {
 
   ctx.beginPath();
   traçar(molde.contorno);
-  molde.furos.forEach(traçar);
+  if (!justo) molde.furos.forEach(traçar);
   ctx.fillStyle = cor;
   ctx.fill("evenodd"); // com evenodd os furos ficam vazados de verdade
 

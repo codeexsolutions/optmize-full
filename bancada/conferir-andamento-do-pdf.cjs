@@ -63,7 +63,9 @@ const router = require('../servidor/encaixe-pdf');
     for (let i = 1; i < montando.length; i++) {
       assert.ok(montando[i].feitas >= montando[i - 1].feitas, 'as peças nunca voltam');
     }
-    assert.ok(montando.every((v) => v.total === posicoes.length), 'o total é o das peças');
+    // Enquanto abre, o motor conta artes; depois, as peças já estão na folha.
+    assert.ok(montando.every((v) => v.total === (v.preparando ? chaves.length : posicoes.length)), 'o total é o das artes, e depois o das peças');
+    assert.ok(montando.some((v) => v.preparando && v.feitas > 0), 'as artes contam uma a uma');
     const depois = await (await fetch(`${base}/pdf-andamento?pedido=${pedido}`)).json();
     assert.deepEqual(depois, {}, 'o andamento some quando o PDF termina');
 

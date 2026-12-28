@@ -54,6 +54,7 @@ export function criarEscopo(raiz) {
     static createObjectURL(blob) { const url = real.URL.createObjectURL(blob); urls.add(url); return url; }
     static revokeObjectURL(url) { urls.delete(url); real.URL.revokeObjectURL(url); }
   }
+  const saidas = [];
   return {
     document, window, URL: URLDaMontagem, ouvir,
     setTimeout(fn, prazo, ...args) {
@@ -75,8 +76,11 @@ export function criarEscopo(raiz) {
         return await real.fetch(url, { ...opcoes, signal: opcoes.signal ? AbortSignal.any([opcoes.signal, controller.signal]) : controller.signal });
       } finally { requisicoes.delete(controller); }
     },
+    /** Algo mais a desfazer quando a tela sair. */
+    aoSair(fn) { saidas.push(fn); },
     destruir() {
       ativo = false;
+      for (const sair of saidas) sair();
       for (const [alvo, tipo, fn, opcoes] of listeners) alvo.removeEventListener(tipo, fn, opcoes);
       for (const id of timers) real.clearTimeout(id);
       for (const id of intervalos) real.clearInterval(id);

@@ -1,0 +1,8 @@
+{
+  "name": "optimize",
+  "productName": "Optmize",
+  "version": "1.3.0",
+  "description": "Optmize: encaixe de peças no tecido",
+  "author": "CodeEx Solutions",
+  "main": "main.cjs"
+}

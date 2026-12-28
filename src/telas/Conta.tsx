@@ -215,7 +215,7 @@ function LogoDaEmpresa({ logo }: { logo: string | null }) {
   }
 
   return (
-    <Bloco titulo="Logo da empresa" icone="icones.svg#image" texto="Aparece no pé da barra, para todo mundo da empresa, no lugar das iniciais.">
+    <Bloco titulo="Logo da empresa" icone="icones.svg#image" texto="Aparece no alto do programa, para todo mundo da empresa, no lugar das iniciais.">
       <div className="mt-4 flex flex-wrap items-center gap-4">
         <span className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-2xl border border-linha bg-white">
           {logo ? (

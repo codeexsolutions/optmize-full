@@ -3,36 +3,9 @@
  * ENTRAR — a porta do CodeEx Optmize
  * ===========================================================================
  *
- * O desenho é o do painel web (`features/auth/LoginPage.tsx`, lá no outro
- * repositório): duas colunas no computador — a marca e o que o programa faz à
- * esquerda, o cartão do formulário à direita —, brilhos no fundo e um fio de
- * luz no topo do cartão. Quem já viu o painel web reconhece a casa.
- *
- * A MOLDURA NÃO ESTÁ MAIS AQUI: as duas colunas, os brilhos e o cartão viraram
- * a `Porta` (`Porta.tsx`), porque o cadastro da empresa é a segunda tela de
- * quem ainda não entrou e tem de ser a mesma casa. O que sobrou neste arquivo
- * é o formulário de entrar.
- *
- * ---------------------------------------------------------------------------
- * O QUE NÃO VEIO JUNTO, E POR QUÊ
- * ---------------------------------------------------------------------------
- *
- * O painel web anima tudo com `framer-motion` e desenha os ícones com
- * `lucide-react`. Nenhuma das duas entra aqui:
- *
- *   as ANIMAÇÕES são CSS. São quatro entradas escalonadas e um tremor no
- *   erro — o que o framer-motion resolve elegantemente e o `@keyframes`
- *   resolve igual, sem 40 KB a mais dentro de um programa instalado;
- *
- *   os ÍCONES saem do sprite (`Icone`, com `icones.svg#nome`), que é como
- *   todo o resto do programa desenha ícone. Trazer os mesmos desenhos como
- *   componentes faria o programa ter duas maneiras de fazer a mesma coisa.
- *
- * As CORES também não vieram: `surface-*` e `brand-*` são do tema do painel web e
- * não existem aqui. O que existe são os tokens daqui (`tinta`, `painel`,
- * `linha`, `ambar`, em `estilo/tokens.css`), e é deles que sai cada cor
- * abaixo. É o que faz a tela de entrada parecer a mesma casa que o programa
- * que ela abre — copiar o hex do painel web daria uma porta de outro prédio.
+ * A MOLDURA NÃO ESTÁ AQUI: os círculos de tinta e o cartão são a `Porta`
+ * (`Porta.tsx`), porque o cadastro da empresa é a segunda tela de quem ainda
+ * não entrou e tem de ser a mesma casa. Este arquivo é só o formulário.
  *
  * ---------------------------------------------------------------------------
  * O QUE ACONTECE AO ENTRAR
@@ -48,7 +21,6 @@ import { lazy, Suspense, useEffect, useState } from "react";
 
 import { alerta } from "../casca/Alerta";
 import { encerrarEntrada, tocarEntrada } from "./Entrada";
-import { Icone } from "../casca/Icone";
 import { BotaoPrincipal, Cabecalho, Campo, mascararDocumento, Porta } from "./Porta";
 import { iniciais } from "../casca/usuario";
 import { usePlanos } from "../estado/planos";
@@ -262,7 +234,7 @@ export function Entrar({
   }
 
   return (
-    <Porta consumido={consumindo}>
+    <Porta grande consumido={consumindo}>
       <form onSubmit={enviar}>
         {/*
           O "ENTRANDO" ACONTECE AQUI DENTRO, como no optmize-lite: o botão
@@ -270,8 +242,8 @@ export function Entrar({
           `fieldset` desliga os campos todos de uma vez, sem um `disabled`
           em cada um.
         */}
-        <fieldset disabled={enviando} className="m-0 flex min-w-0 flex-col gap-6 border-0 p-0">
-          <Cabecalho titulo="Entrar" />
+        <fieldset disabled={enviando} className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
+          <Cabecalho titulo="Entrar" subtitulo="Acesse com os dados da sua empresa." />
 
           {lembrada ? (
             <div className="entrada-degrau flex items-center gap-3 rounded-md border border-linha p-3">
@@ -297,7 +269,7 @@ export function Entrar({
           ) : (
             <Campo
               classe="entrada-degrau"
-              rotulo="CNPJ ou CPF"
+              rotulo="CNPJ/CPF"
               icone="icones.svg#file-text"
               id="entrar-documento"
               inputMode="numeric"
@@ -338,7 +310,7 @@ export function Entrar({
             required
             value={senha}
             onChange={(e) => setSenha(e.target.value)}
-            placeholder="Sua senha"
+            placeholder="Senha"
             acessorio={
               <button
                 type="button"
@@ -350,26 +322,21 @@ export function Entrar({
             }
           />
 
-          <BotaoPrincipal icone="icones.svg#arrow-right" esperando={enviando} disabled={enviando} className="mt-2">
+          <BotaoPrincipal icone="icones.svg#arrow-right" esperando={enviando} disabled={enviando} className="mt-1">
             {enviando ? "Entrando…" : "Entrar"}
           </BotaoPrincipal>
 
-          {/*
-            O CONVITE DE QUEM AINDA NÃO TEM CONTA, como no Flow: um botão de
-            largura cheia logo abaixo do "Entrar", separado por um traço com a
-            pergunta. No pé do cartão ele era a coisa menos visível da tela.
-          */}
-          <div className="entrada-degrau -mt-1 flex flex-col gap-3">
-            <div className="flex items-center gap-3">
-              <span className="h-px flex-1 bg-linha" />
-              <span className="text-[12px] text-tinta-apagada">Ainda não tem conta?</span>
-              <span className="h-px flex-1 bg-linha" />
-            </div>
-            <button type="button" onClick={() => setCadastrando(true)} className="botao-cadastrar group/cad">
-              <Icone referencia="icones.svg#building-2" className="size-4" />
+          {/* O convite de quem ainda não tem conta: uma linha, sem disputar com o "Entrar". */}
+          <p className="entrada-degrau m-0 text-center text-[13px] text-tinta-apagada">
+            Ainda não tem conta?{" "}
+            <button
+              type="button"
+              onClick={() => setCadastrando(true)}
+              className="border-0 bg-transparent p-0 text-[13px] text-ambar transition-colors hover:text-[var(--accent-bright)]"
+            >
               Cadastrar minha empresa
             </button>
-          </div>
+          </p>
         </fieldset>
       </form>
     </Porta>

@@ -35,8 +35,8 @@ import {
   buscarMelhorEncaixe, fatiaDoPortfolio, melhorQue, motoresDaFatia, papelDaFatia,
 } from "./encaixeMotor";
 import {
-  ENCOLHER_FRACAO_COMPRESSAO, ENCOLHER_MINIMO_MS, ENCOLHER_RESERVA_MS, cargaDeVertices, motivoDoTrabalho,
-  motivoParaNaoEncolher, planoDoSparrow, tempoDaBusca,
+  BUSCA_CURTA_MS, ENCOLHER_FRACAO_COMPRESSAO, ENCOLHER_MINIMO_MS, ENCOLHER_RESERVA_MS, cargaDeVertices, motivoDoTrabalho,
+  motivoParaNaoEncolher, planoDoSparrow, previstaConstrucaoPropria, tempoDaBusca,
 } from "./encaixeEncolher";
 import { consumoDoFundo } from "./encaixeMotor";
 import { acharSobreposicao } from "./encaixeSobreposicao";
@@ -350,7 +350,12 @@ export async function buscarMelhorEncaixeEmParalelo(itens, config) {
   const inicio = Date.now();
   const total = config.tempoMaximoMs || 20000;
   const antesDeBuscar = config.encolher === false ? "desligado" : motivoDoTrabalho(itens, config);
-  const tempoBusca = antesDeBuscar ? total : tempoDaBusca(total);
+  // A busca curta (ver `previstaConstrucaoPropria`, em encaixeEncolher.js):
+  // quando o sparrow vai montar a partida dele, a busca é só a reserva.
+  const buscaCurta = !antesDeBuscar && config.encolherPartidaPropria !== false
+    && previstaConstrucaoPropria(itens, config);
+  const tempoBusca = antesDeBuscar ? total
+    : buscaCurta ? Math.min(tempoDaBusca(total), BUSCA_CURTA_MS) : tempoDaBusca(total);
 
   const base = await buscarPorFatias(itens, antesDeBuscar ? config : {
     ...config,
@@ -445,7 +450,9 @@ export async function encolherEmParalelo(itens, base, config, restoMs, inicioGer
     return base;
   }
 
-  const tempoDoSparrow = Math.max(0, restoMs - ENCOLHER_RESERVA_MS);
+  // Recontado quando o sparrow começa de verdade, depois que os workers
+  // recebem as peças (ver logo abaixo): o preparo sai do relógio da pessoa.
+  let tempoDoSparrow = Math.max(0, restoMs - ENCOLHER_RESERVA_MS);
   const ultimos = new Array(workers.length).fill(null);
   // As voltas que cada sparrow já deu: somadas às tentativas da busca, são o
   // contador da tela nesta fase.
@@ -549,6 +556,10 @@ export async function encolherEmParalelo(itens, base, config, restoMs, inicioGer
       w.postMessage({ tipo: "preparar", itens: leves });
     })));
 
+    // O relógio do sparrow conta de AGORA até o prazo da pessoa, menos a
+    // reserva do fim (ver ENCOLHER_RESERVA_MS).
+    tempoDoSparrow = Math.max(0, (config.tempoMaximoMs || 20000) - (Date.now() - inicioGeral) - ENCOLHER_RESERVA_MS);
+
     // Só recebe tarefa quem se preparou, não foi encerrado e tem o sparrow.
     const aptos = workers.map((w, k) => prontos[k] && !respondeu[k] && w.__temEncolher);
     if (!parouNaMao && !aptos.some(Boolean)) {
@@ -601,6 +612,7 @@ export async function encolherEmParalelo(itens, base, config, restoMs, inicioGer
     // de etapa recomeça todos do melhor de todos) ou ficam dentro de cada
     // worker — ver PLANO_EM_RODADAS.
     const rodadasDoPlano = plano && PLANO_EM_RODADAS && !regioes ? plano.etapas : null;
+
     const etapasDoPlano = plano && !rodadasDoPlano ? plano.etapas : null;
     if (plano) planoUsado = rodadasDoPlano ? "grosso → fino, em rodadas" : "grosso → fino";
     const configDoSparrow = {
@@ -613,6 +625,13 @@ export async function encolherEmParalelo(itens, base, config, restoMs, inicioGer
       tempoMs: tempoDoSparrow,
       trabalhadores: config.encolherTrabalhadores,
       partir: config.encolherPartir !== false,
+      /*
+       * A construção própria do sparrow PODE valer (ver "DE ONDE O SPARROW
+       * COMEÇA", em encaixeEncolher.js): só no rolo curto (sem o plano do rolo
+       * longo e sem regiões) e só quando a partida é a da busca — o encaixe
+       * guardado já é do próprio sparrow. `encolherPartidaPropria: false` desliga.
+       */
+      partidaPropria: config.encolherPartidaPropria !== false && !plano && !regioes && partida !== guardada,
       ajustes: config.encolherAjustes,
       etapas: config.encolherEtapas || etapasDoPlano || undefined,
     };

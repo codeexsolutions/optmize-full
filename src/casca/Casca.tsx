@@ -3,7 +3,7 @@
  * CASCA — a moldura que fica de pé enquanto as telas passam
  * ===========================================================================
  *
- * Menu à esquerda, cabeçalho no topo, a tela da rota no miolo. Não sabe o que
+ * As abas no alto, o cabeçalho embaixo delas, a tela da rota no miolo. Não sabe o que
  * é molde, encaixe ou projeto: só qual linha da tabela de rotas está aberta.
  *
  * Ela é a rota-mãe do `react-router`, e não um componente que o `App` desenha
@@ -27,7 +27,7 @@
  * some junto com o `controlador.js`.
  */
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Outlet, useNavigate } from "react-router-dom";
 import { Menu } from "./Menu";
 import { Entrar } from "../telas/Entrar";
@@ -38,15 +38,26 @@ import { ProvedorDeEscopos } from "./Escopos";
 import { useSessao } from "./usuario";
 import { ProvedorDeDialogo } from "./Dialogo";
 import { Cabecalho, ProvedorDoEspacoDoCabecalho } from "./Cabecalho";
-import { BotaoComoUsar, JanelaComoUsar } from "./ComoUsar";
-import { Icone } from "./Icone";
 import { Producao } from "../producao/Producao";
-import { useTelaAtual, type NomeDeTela } from "../rotas";
+import { adiantarTelas, TELAS, useTelaAtual, type NomeDeTela } from "../rotas";
 
 export function Casca() {
   const tela = useTelaAtual();
+
+  // A tela nova entra pelo lado em que ela está no menu, para a troca ser vista.
+  // Sem esmaecer: partir do transparente mostrava o fundo escuro, e piscava.
+  const miolo = useRef<HTMLDivElement>(null);
+  const telaDeAntes = useRef(tela.nome);
+  useLayoutEffect(() => {
+    const lugar = (nome: NomeDeTela) => TELAS.findIndex((t) => t.nome === nome);
+    const lado = Math.sign(lugar(tela.nome) - lugar(telaDeAntes.current));
+    telaDeAntes.current = tela.nome;
+    if (!lado || !miolo.current?.animate || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    miolo.current.animate(
+      [{ transform: `translateX(${lado * 32}px)` }, { transform: "none" }],
+      { duration: 240, easing: "cubic-bezier(.2, .8, .2, 1)" });
+  }, [tela.nome]);
   const navegar = useNavigate();
-  const [menuAberto, setMenuAberto] = useState(false);
   /** O espaço à direita do cabeçalho, onde as telas põem abas e ações. */
   const [espacoDoCabecalho, setEspacoDoCabecalho] = useState<HTMLElement | null>(null);
 
@@ -61,8 +72,7 @@ export function Casca() {
    * de trabalho do outro, as duas medindo-se pela janela:
    *
    *   ENCAIXE    a lista de peças e a mesa do risco;
-   *   PROJETOS   a árvore de clientes e o projeto aberto;
-   *   MONTAGEM   a lista das peças, a mesa e o painel da peça.
+   *   PROJETOS   a árvore de clientes e o projeto aberto.
    *
    * Num arranjo desses o cabeçalho cobra 57px de altura para repetir a palavra
    * que o menu já mostra acesa, e a folga em volta rouba mais 30 de cada lado
@@ -90,6 +100,15 @@ export function Casca() {
     `telas/Entrada.tsx`.
   */
   const dentro = sessao.estado === "dentro" || sessao.estado === "bloqueado";
+
+  // As outras telas chegam com o programa parado: o primeiro clique numa delas
+  // não mostra mais o "Abrindo…" no lugar da tela.
+  useEffect(() => {
+    if (sessao.estado !== "dentro") return;
+    const espera = window.setTimeout(() => void adiantarTelas().catch(() => {}), 2500);
+    return () => window.clearTimeout(espera);
+  }, [sessao.estado]);
+
   const nomeDeQuemEntrou = sessao.usuario?.nome ?? "";
   useEffect(() => {
     if (!dentro) return;
@@ -132,8 +151,8 @@ export function Casca() {
   }
 
   const bancada = tela.nome === "encaixe" || tela.nome === "projetos"
-    || tela.nome === "moldes" || tela.nome === "montagem" || tela.nome === "reposicao"
-    || tela.nome === "digitalizar" || tela.nome === "vetorizar";
+    || tela.nome === "reposicao" || tela.nome === "digitalizar"
+    || tela.nome === "corte";
 
   /*
    * ===========================================================================
@@ -189,26 +208,13 @@ export function Casca() {
     <ProvedorDeEscopos escopos={sessao.acesso?.escopos ?? null}>
     <ProvedorDeDialogo>
     <ProvedorDoEspacoDoCabecalho value={espacoDoCabecalho}>
-    <div data-tela={tela.nome} className="app-react h-screen overflow-hidden bg-fundo font-texto text-tinta antialiased">
-      <Menu
-        aberto={menuAberto}
-        aoFechar={() => setMenuAberto(false)}
-        usuario={sessao.usuario}
-        aoSair={sair}
-      />
+    <div data-tela={tela.nome} className="app-react flex h-screen flex-col overflow-hidden bg-fundo font-texto text-tinta antialiased">
+      <Menu usuario={sessao.usuario} aoSair={sair} />
 
       {/*
         A casca ocupa a janela e não rola. O cabeçalho fica parado no alto e o
         que sobra é do miolo — assim uma tela que precise da altura toda a
         recebe pronta, em vez de descontar o topo numa conta de viewport.
-      */}
-      {/*
-        As duas margens abaixo são A LARGURA DA BARRA, e têm que bater com as
-        do `Menu.tsx` no pixel: a barra é `fixed`, então ela não empurra nada —
-        quem abre espaço para ela é este `ml` (272px desde 2026-10-21). Quando a barra encolheu de 244
-        para 236 e este número ficou para trás, sobrou uma faixa de 8px do
-        fundo entre ela e a tela, e a bancada do Encaixe — que é colada na
-        janela — deixou de ocupar a largura toda.
       */}
       {/*
         A TARJA DAS ÚLTIMAS 12 HORAS SEM CONTATO. Sem ela, o programa
@@ -224,31 +230,8 @@ export function Casca() {
         </div>
       )}
 
-      <main className="pagina-aurora flex h-screen flex-col overflow-hidden tela:ml-[72px]">
-        {bancada ? (
-          /*
-           * O BOTÃO FLUTUANTE DA GAVETA.
-           *
-           * No celular o menu lateral é uma gaveta, e quem a abre é o botão do
-           * cabeçalho. Nas telas que não têm cabeçalho, ele precisa existir de
-           * outro jeito — senão, num telefone, dá para ENTRAR no Encaixe e não
-           * dar para sair dele.
-           *
-           * Some no `tela:` (801px para cima), onde o menu está sempre à vista.
-           * A casca antiga tinha o mesmo botão, na mesma posição, pelo mesmo
-           * motivo (`.mobile-menu-btn`, em producao.css).
-           */
-          <button
-            type="button"
-            onClick={() => setMenuAberto(true)}
-            aria-label="Abrir menu"
-            className="fixed top-2 left-2 z-60 grid size-10 place-items-center rounded-[9px] border border-linha bg-painel text-tinta shadow-lg shadow-black/40 tela:hidden"
-          >
-            <Icone referencia="icones.svg#menu" className="size-5" />
-          </button>
-        ) : (
-          <Cabecalho tela={tela} aoAbrirMenu={() => setMenuAberto(true)} refDoEspaco={setEspacoDoCabecalho} />
-        )}
+      <main className="pagina-aurora flex min-h-0 flex-1 flex-col overflow-hidden">
+        {!bancada && <Cabecalho tela={tela} refDoEspaco={setEspacoDoCabecalho} />}
 
         {/*
           O miolo é uma COLUNA de altura total. Quem rola, no caso comum, é a
@@ -266,13 +249,11 @@ export function Casca() {
           produção, é a segunda coisa que se espera.
         */}
         <div
+          ref={miolo}
           className={[
             "flex min-h-0 flex-1 flex-col",
             bancada
-              // `pt-[52px]` só no celular: sem o cabeçalho, quem abre a gaveta
-              // é o botão flutuante (abaixo), e sem esta faixa ele cairia em
-              // cima da primeira barra da tela.
-              ? "overflow-hidden pt-[52px] tela:pt-0"
+              ? "overflow-hidden"
               // O respiro do corpo das páginas do Flow (`PAGE_PAD`), alinhado à esquerda.
               : "overflow-y-auto px-4 py-3 lg:px-6 lg:py-4",
           ].join(" ")}
@@ -289,14 +270,6 @@ export function Casca() {
             tela: o pedaço baixa em milésimos numa máquina da fábrica, e um
             desenho piscando ali chamaria mais atenção do que a troca de tela.
           */}
-          {/*
-            O "COMO USAR" DAS BANCADAS SEM CABEÇALHO. O Encaixe põe o dele na
-            barra do zoom (`telas/Encaixe.tsx`); Digitalizar, Montagem e
-            Reposição não têm barra fixa no alto, e o botão flutua no canto.
-          */}
-          {bancada && tela.nome !== "encaixe" && tela.comoUsar && (
-            <BotaoComoUsar tela={tela} className="fixed right-4 bottom-4 z-40 h-8 shadow-lg shadow-black/40" />
-          )}
           <Producao pagina={tela.nome} irPara={irPara}>
             <Suspense fallback={<p className="p-6 text-sm text-tinta-apagada">Abrindo {tela.rotulo}…</p>}>
               <Outlet />
@@ -304,7 +277,6 @@ export function Casca() {
           </Producao>
         </div>
       </main>
-      <JanelaComoUsar />
       {/*
         A COBRANÇA DO DIA 10: por cima do programa, sem trancar nada. Ver
         `CobrancaDoDia10.tsx` — só o dono paga; o operador não vê.

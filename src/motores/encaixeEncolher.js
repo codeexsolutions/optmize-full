@@ -80,11 +80,18 @@ export const ENCOLHER_TRABALHADORES = 3;
 /** Abaixo disto a segunda fase nem começa: o sparrow não chega a andar. */
 export const ENCOLHER_MINIMO_MS = 3000;
 /**
- * O que o worker gasta FORA do relógio do sparrow: importar a instância,
- * montar as formas dele e conferir a volta. Sai do tempo dado a ele, senão a
- * segunda fase passaria do tempo que a pessoa pediu.
+ * O que o worker gasta FORA do relógio do sparrow: montar as formas em
+ * JavaScript (`tiposDoEncaixe`, ~0,1–0,2 s) e conferir a última volta. Sai do
+ * tempo dado a ele, senão a segunda fase passaria do tempo que a pessoa pediu.
+ *
+ * Era 1,5 s, quando a importação do sparrow levava ~4 s e o relógio dele não
+ * parava dentro de uma separação. Desde 2026-11-18 a importação custa ~0,75 s
+ * e JÁ ESTÁ dentro do relógio do WASM, que agora para no prazo (ver
+ * "O DESLOCAMENTO EM QUINA", em wasm-encolher/src/lib.rs, e o `[Optmize]` do
+ * separator.rs), e o prazo do sparrow é contado de quando ele começa, depois
+ * que os workers recebem as peças (`encolherEmParalelo`).
  */
-export const ENCOLHER_RESERVA_MS = 1500;
+export const ENCOLHER_RESERVA_MS = 500;
 
 /**
  * Quanto do tempo de procura fica com a busca de hoje. O resto é do sparrow.
@@ -251,8 +258,9 @@ const CONTORNO_BLOCOS = [1, 2, 3, 4, 6, 8, 12, 16];
  * O polígono só pode ser MAIOR que a peça, nunca menor (peça mais gorda no
  * sparrow nunca vira sobreposição na trava):
  *
- *   - engrossado em blocos de `k` células quando passa do limite de vértices
- *     (bloco com qualquer pedaço de peça é peça);
+ *   - com os degraus mais baratos preenchidos quando passa do limite de
+ *     vértices (ver `contornoPorFora`), ou, se isso não bastar, engrossado em
+ *     blocos de `k` células (bloco com qualquer pedaço de peça é peça);
  *   - os buracos de dentro são preenchidos (ninguém encaixa dentro deles);
  *   - dois blocos que só se tocam pela quina ganham os outros dois — senão o
  *     contorno passaria duas vezes pelo mesmo ponto e não seria um polígono
@@ -261,7 +269,7 @@ const CONTORNO_BLOCOS = [1, 2, 3, 4, 6, 8, 12, 16];
  * Devolve `null` quando a peça tem partes soltas (letras de uma arte, por
  * exemplo): um polígono só não as descreve, e fica o contorno em escada.
  */
-export function contornoExato(m) {
+export function contornoExato(m, { pontes = true, maxVertices = CONTORNO_VERTICES_MAXIMO, porFora = true, info = null } = {}) {
   const C = m.cols;
   const R = m.rows;
   const fino = new Uint8Array(C * R);
@@ -270,14 +278,185 @@ export function contornoExato(m) {
       for (let y = de; y <= ate; y++) fino[y * C + c] = 1;
     }
   }
+  // As partes soltas viram uma peça só, ligadas por pontes finas (ver `ligarPartes`).
+  if (pontes) {
+    const postas = ligarPartes(fino, C, R);
+    if (info) info.partesSoltas = postas > 0;
+  }
+  if (porFora) {
+    const justo = contornoPorFora(fino, C, R, maxVertices);
+    if (justo) return noQuadroDoSparrow(justo);
+  }
   for (const k of CONTORNO_BLOCOS) {
     const pontos = contornoEmBlocos(fino, C, R, k);
     if (pontos === null) return null;
-    if (pontos.length <= CONTORNO_VERTICES_MAXIMO || k === CONTORNO_BLOCOS[CONTORNO_BLOCOS.length - 1]) {
+    if (pontos.length <= maxVertices || k === CONTORNO_BLOCOS[CONTORNO_BLOCOS.length - 1]) {
       return noQuadroDoSparrow(pontos);
     }
   }
   return null;
+}
+
+/**
+ * O CONTORNO SIMPLIFICADO POR FORA (2026-12-09).
+ *
+ * Com mais vértices que o teto, o contorno era refeito em blocos de 2, 3, 4...
+ * células: a peça INTEIRA engrossa, até nos lados retos, para gastar menos
+ * vértices nos trechos recortados. Aqui só engorda onde compensa: cada aresta
+ * que tem um degrau do lado pode andar para fora até o degrau sumir, e isso
+ * custa a área do retângulo varrido. Enchem-se primeiro os retângulos mais
+ * baratos, até o contorno caber no teto.
+ *
+ * Só se ACRESCENTA célula, então a forma continua cobrindo a peça, e continua
+ * retilínea (o `deslocar_em_quina` do WASM depende disso). Quem traça é o
+ * `contornoEmBlocos` com bloco de 1: buraco e quina que aparecerem no caminho
+ * são fechados por ele, e o polígono sai simples.
+ *
+ * Devolve `null` quando não dá para traçar, ou não chega ao teto.
+ */
+function contornoPorFora(fino, C, R, maxVertices) {
+  const g = Uint8Array.from(fino);
+  for (let volta = 0; volta < 200; volta++) {
+    const p = contornoEmBlocos(g, C, R, 1);
+    if (p === null) return null;
+    const n = p.length;
+    if (n <= maxVertices) return p;
+    preencherBuracos(g, C, R);
+
+    const candidatos = [];
+    for (let i = 0; i < n; i++) {
+      const a = p[(i + n - 1) % n];
+      const b = p[i];
+      const c = p[(i + 1) % n];
+      const d = p[(i + 2) % n];
+      // O contorno corre com a peça à direita (y para baixo): fora é a esquerda.
+      const dx = Math.sign(c[0] - b[0]);
+      const dy = Math.sign(c[1] - b[1]);
+      const nx = dy;
+      const ny = -dx;
+      const antes = (a[0] - b[0]) * nx + (a[1] - b[1]) * ny;
+      const depois = (d[0] - c[0]) * nx + (d[1] - c[1]) * ny;
+      if (antes <= 0 && depois <= 0) continue;
+      const anda = antes > 0 && depois > 0 ? Math.min(antes, depois) : Math.max(antes, depois);
+      candidatos.push({
+        i,
+        custo: anda * (Math.abs(c[0] - b[0]) + Math.abs(c[1] - b[1])),
+        x1: Math.min(b[0], c[0], b[0] + nx * anda), x2: Math.max(b[0], c[0], b[0] + nx * anda),
+        y1: Math.min(b[1], c[1], b[1] + ny * anda), y2: Math.max(b[1], c[1], b[1] + ny * anda),
+      });
+    }
+    candidatos.sort((q, w) => q.custo - w.custo);
+
+    // Cada retângulo tira dois vértices. Um terço do que falta por volta: os
+    // custos mudam conforme os vizinhos somem.
+    let faltam = Math.max(1, Math.ceil((n - maxVertices) / 2 / 3));
+    const mexidas = new Uint8Array(n);
+    let encheu = false;
+    for (const r of candidatos) {
+      if (faltam === 0) break;
+      if (mexidas[r.i] || mexidas[(r.i + 1) % n] || mexidas[(r.i + n - 1) % n]) continue;
+      let vazio = true;
+      for (let y = r.y1; y < r.y2 && vazio; y++) {
+        for (let x = r.x1; x < r.x2; x++) if (g[y * C + x]) { vazio = false; break; }
+      }
+      if (!vazio) continue;
+      for (let y = r.y1; y < r.y2; y++) g.fill(1, y * C + r.x1, y * C + r.x2);
+      mexidas[r.i] = 1;
+      encheu = true;
+      faltam--;
+    }
+    if (!encheu) return null;
+  }
+  return null;
+}
+
+/**
+ * AS PARTES SOLTAS LIGADAS POR PONTES (2026-11-18).
+ *
+ * Arte com partes soltas (letras, elementos separados — quase toda arte de
+ * DTF) não tinha contorno exato: um polígono simples não descreve várias
+ * partes, e ela ia para o sparrow com o casco em escada, que enche coluna por
+ * coluna todo o vazio entre a primeira e a última parte. Medido no DTF do
+ * dono: o casco da maior arte tinha 39% de vazio (a segunda, 24%), e as formas
+ * do sparrow somavam 11,3% de área a mais que as peças.
+ *
+ * Aqui as partes são ligadas por PONTES de uma célula, pelo caminho mais curto
+ * entre elas: uma busca em largura que sai de todas as partes ao mesmo tempo
+ * pelas células vazias, onde duas frentes se encontram há um candidato a
+ * ponte, e as pontes escolhidas formam a árvore geradora mínima entre as
+ * partes (Kruskal). A peça vira uma só, quase do tamanho da arte. A ponte só
+ * ENGORDA a peça — e peça mais gorda no sparrow nunca vira sobreposição na
+ * trava, que confere a silhueta exata de cada giro, trecho a trecho.
+ *
+ * Mexe em `fino` (células da peça, linha a linha) e devolve quantas pontes pôs.
+ */
+export function ligarPartes(fino, C, R) {
+  const N = C * R;
+  const rotulo = new Int32Array(N).fill(-1);
+  const pilha = [];
+  let partes = 0;
+  for (let i = 0; i < N; i++) {
+    if (!fino[i] || rotulo[i] >= 0) continue;
+    rotulo[i] = partes;
+    pilha.push(i);
+    while (pilha.length) {
+      const j = pilha.pop();
+      const x = j % C;
+      if (x > 0 && fino[j - 1] && rotulo[j - 1] < 0) { rotulo[j - 1] = partes; pilha.push(j - 1); }
+      if (x + 1 < C && fino[j + 1] && rotulo[j + 1] < 0) { rotulo[j + 1] = partes; pilha.push(j + 1); }
+      if (j >= C && fino[j - C] && rotulo[j - C] < 0) { rotulo[j - C] = partes; pilha.push(j - C); }
+      if (j + C < N && fino[j + C] && rotulo[j + C] < 0) { rotulo[j + C] = partes; pilha.push(j + C); }
+    }
+    partes++;
+  }
+  if (partes <= 1) return 0;
+
+  // A busca em largura de todas as partes de uma vez, pelos vazios.
+  const dono = new Int32Array(N).fill(-1);
+  const pai = new Int32Array(N).fill(-1);
+  const dist = new Int32Array(N);
+  const fila = new Int32Array(N);
+  let ini = 0;
+  let fim = 0;
+  for (let i = 0; i < N; i++) if (fino[i]) { dono[i] = rotulo[i]; fila[fim++] = i; }
+  const candidatos = new Map();
+  const visitar = (i, j) => {
+    if (dono[j] < 0) {
+      dono[j] = dono[i]; pai[j] = i; dist[j] = dist[i] + 1; fila[fim++] = j;
+    } else if (dono[j] !== dono[i]) {
+      const a = Math.min(dono[i], dono[j]);
+      const b = Math.max(dono[i], dono[j]);
+      const d = dist[i] + dist[j];
+      const chave = a * partes + b;
+      const atual = candidatos.get(chave);
+      if (!atual || d < atual.d) candidatos.set(chave, { a, b, d, i, j });
+    }
+  };
+  while (ini < fim) {
+    const i = fila[ini++];
+    const x = i % C;
+    if (x > 0) visitar(i, i - 1);
+    if (x + 1 < C) visitar(i, i + 1);
+    if (i >= C) visitar(i, i - C);
+    if (i + C < N) visitar(i, i + C);
+  }
+
+  // A árvore geradora mínima entre as partes, e as pontes dela.
+  const raiz = Array.from({ length: partes }, (_, k) => k);
+  const achar = (k) => { while (raiz[k] !== k) { raiz[k] = raiz[raiz[k]]; k = raiz[k]; } return k; };
+  const tracar = (i) => { while (i >= 0 && !fino[i]) { fino[i] = 1; i = pai[i]; } };
+  let pontes = 0;
+  for (const c of [...candidatos.values()].sort((p, q) => p.d - q.d)) {
+    const ra = achar(c.a);
+    const rb = achar(c.b);
+    if (ra === rb) continue;
+    raiz[ra] = rb;
+    tracar(c.i);
+    tracar(c.j);
+    pontes++;
+    if (pontes === partes - 1) break;
+  }
+  return pontes;
 }
 
 /** Os trechos [de, ate] da coluna `c`: os guardados, ou o do topo/base. */
@@ -475,7 +654,29 @@ export function giroConsistente(m0, m, rot) {
  * menos os deitados que o sparrow não tem como representar — ver
  * `giroConsistente`.
  */
-export function tiposDoEncaixe(itens, exato = true) {
+/*
+ * OS GIROS DO CASCO EM ESCADA, NO MODO EXATO (2026-11-18).
+ *
+ * A peça com partes soltas (letras, elementos separados — quase toda arte de
+ * DTF) não tem contorno exato e vai com o casco em escada. Até aqui ela ia SÓ
+ * com os giros em que o casco é coerente (`giroConsistente`): 0° e 180°, na
+ * prática. Isso vinha de quando a trava conferia o casco de cada giro; desde a
+ * P7 ela confere a silhueta EXATA de cada giro, trecho a trecho, e a silhueta
+ * de cada giro sai de girar a MESMA silhueta (ver `prepararMascara` e
+ * `faixasDaColuna`, em encaixeMascara.js). O casco de 0° contém a silhueta de
+ * 0°; girado rígido, contém a silhueta girada. Então qualquer giro permitido é
+ * seguro no sparrow, e a volta continua passando pela trava.
+ *
+ * Medido no DTF do dono (58,5 cm, folga 0,2, giro livre, 35 peças): a busca
+ * deita de 9 a 10 peças — inclusive as duas maiores — e, com o sparrow sem
+ * esses giros, a partida era DESCARTADA (o sparrow montava a dele do zero e
+ * perdia ~4 s só para voltar ao ponto da busca) e as peças grandes ficavam
+ * presas em pé o tempo todo.
+ *
+ * `girosDaEscada: "consistentes"` volta ao de antes (para medir os dois).
+ * No modo não exato (`exato = false`, o caminho de antes da P7) nada muda.
+ */
+export function tiposDoEncaixe(itens, exato = true, { girosDaEscada = "todos", pontes = true, maxVertices, porFora = true } = {}) {
   const tipos = [];
   agruparPorSilhueta(itens).forEach((balde) => {
     const primeira = balde.itens[0];
@@ -499,17 +700,22 @@ export function tiposDoEncaixe(itens, exato = true) {
     // fora) é o próximo passo para a cava render também na malha.
     const permitidos = rotacoesDe(primeira).filter((rot) => !!rotacoes[rot]);
     const cascoBasta = permitidos.every((rot) => giroConsistente(m0, rotacoes[rot], rot));
-    const forma = exato && !cascoBasta ? contornoExato(m0) : null;
+    const info = {};
+    const forma = exato && !cascoBasta ? contornoExato(m0, { pontes, maxVertices, porFora, info }) : null;
+    // Ver "OS GIROS DO CASCO EM ESCADA, NO MODO EXATO", logo acima.
+    const todosOsGiros = forma || (exato && girosDaEscada !== "consistentes");
     tipos.push({
       id: tipos.length,
       itens: balde.itens,
-      rotacoes: forma
+      rotacoes: todosOsGiros
         ? permitidos
         : rotacoesDe(primeira).filter((rot) => giroConsistente(m0, rotacoes[rot], rot)),
       R: m0.rows,
       C: m0.cols,
       forma: forma || contornoEmEscada(m0),
       exato: !!forma,
+      // A arte tem partes soltas, ligadas por pontes (ver `ligarPartes`).
+      partesSoltas: !!info.partesSoltas,
     });
   });
   return tipos;
@@ -601,6 +807,95 @@ export function partidaDoSparrow(resultado, tipos, passo, colsTecido) {
     density: 0,
     run_time_sec: 0,
   };
+}
+
+// ==================== DE ONDE O SPARROW COMEÇA ====================
+
+/*
+ * DE ONDE O SPARROW COMEÇA (2026-11-18).
+ *
+ * O sparrow parte do encaixe da busca ou monta o dele (a construção própria).
+ * A busca encaixa pelo CASCO de cada giro (topo/base coluna por coluna); o
+ * sparrow gira a forma de 0°. Na arte de partes soltas deitada (90°/270°) as
+ * duas coisas não batem: o casco deitado da busca não é a forma girada, a
+ * partida chega cheia de sobreposição e o sparrow gasta o começo desfazendo.
+ *
+ * Até aqui isso nem acontecia: o sparrow não aceitava o giro deitado dessas
+ * artes, a partida era descartada e ele montava a dele — por acaso. Com as
+ * pontes (ver `ligarPartes`) a partida passou a caber, e partir dela saiu PIOR
+ * no DTF do dono (+0,6% contra a construção própria, melhor de 8, 25 s).
+ * Então a regra é a de sempre, agora explícita: a busca deitou arte de partes
+ * soltas → construção própria. Peça inteira deitada (a confecção com giro
+ * livre) continua partindo da busca, como antes (−0,45% no giro-livre com as
+ * formas novas).
+ *
+ * Quem decide se a regra pode valer é o orquestrador (`opcoes.partidaPropria`):
+ * só no rolo curto, e só quando a partida é a da busca.
+ */
+/**
+ * A peça tem partes soltas? Pelos trechos de cada coluna da máscara (já com a
+ * folga): dois trechos de colunas vizinhas se tocam se dividem alguma linha.
+ * Barato — não pinta célula nenhuma —, e por isso pode rodar na thread da tela.
+ */
+const partesSoltasPorMascara = new WeakMap();
+export function temPartesSoltas(m) {
+  if (!m) return false;
+  if (partesSoltasPorMascara.has(m)) return partesSoltasPorMascara.get(m);
+  const pai = [];
+  const achar = (k) => { while (pai[k] !== k) { pai[k] = pai[pai[k]]; k = pai[k]; } return k; };
+  let anteriores = [];
+  for (let c = 0; c < m.cols; c++) {
+    const atuais = trechosDe(m, c).map(([de, ate]) => {
+      const id = pai.length;
+      pai.push(id);
+      return { de, ate, id };
+    });
+    for (const a of atuais) {
+      for (const b of anteriores) {
+        if (a.de <= b.ate && b.de <= a.ate) pai[achar(a.id)] = achar(b.id);
+      }
+    }
+    anteriores = atuais;
+  }
+  const raizes = new Set();
+  for (let k = 0; k < pai.length; k++) raizes.add(achar(k));
+  const soltas = raizes.size > 1;
+  partesSoltasPorMascara.set(m, soltas);
+  return soltas;
+}
+
+/*
+ * A BUSCA CURTA (2026-11-18). Quando o sparrow vai partir da construção
+ * própria (ver "DE ONDE O SPARROW COMEÇA"), o encaixe da busca não vira a
+ * partida: serve de reserva e de primeiro desenho na tela. Mesmo assim ela
+ * ficava com 15% do tempo (`tempoDaBusca`) — ~4 s de 30 s, medidos no
+ * programa, com o sparrow esperando. Dá para saber ANTES da busca: rolo curto
+ * e alguma arte de partes soltas que pode deitar. Aí a busca fica com
+ * `BUSCA_CURTA_MS`, e o resto vai para o sparrow.
+ */
+export const BUSCA_CURTA_MS = 1500;
+
+export function previstaConstrucaoPropria(itens, config) {
+  if (!itens.length || itens.length >= 500) return false;
+  const largura = Number(config && config.larguraTecido) || 0;
+  if (!(largura > 0)) return false;
+  // O rolo, por baixo: a área das caixas sobre a largura. Pela metade do
+  // limiar do rolo longo, para não errar para o lado do plano.
+  const area = itens.reduce((soma, it) => soma + (Number(it.largura) || 0) * (Number(it.altura) || 0), 0);
+  if (!(area / largura / largura < ROLO_LONGO_PROPORCAO / 2)) return false;
+  return itens.some((it) => {
+    const giros = rotacoesDe(it);
+    if (!giros.includes(90) && !giros.includes(270)) return false;
+    const m0 = it.mascaras && it.mascaras.rotacoes && it.mascaras.rotacoes[0];
+    return temPartesSoltas(m0);
+  });
+}
+
+function deitouPartesSoltas(resultado, tipos) {
+  const soltas = new Set();
+  tipos.forEach((tipo) => { if (tipo.partesSoltas) tipo.itens.forEach((item) => soltas.add(item)); });
+  if (soltas.size === 0) return false;
+  return resultado.posicoes.some((p) => (p.rot === 90 || p.rot === 270) && soltas.has(p.item));
 }
 
 // ==================== A VOLTA ====================
@@ -792,7 +1087,15 @@ export function encolherEncaixe(itens, resultado, config, opcoes = {}) {
   const passo = config.passo;
   const colsTecido = colunasDoTecido(config);
   // `sparrowExato: false` volta ao casco em escada (para medir os dois lados).
-  const tipos = tiposDoEncaixe(itens, config.sparrowExato !== false && opcoes.exato !== false);
+  const tipos = tiposDoEncaixe(itens, config.sparrowExato !== false && opcoes.exato !== false, {
+    girosDaEscada: opcoes.girosDaEscada || config.sparrowGirosDaEscada,
+    // `pontes: false` volta ao casco em escada para a arte com partes soltas
+    // (ver `ligarPartes`); `maxVertices` muda o teto do contorno exato.
+    pontes: (opcoes.pontes ?? config.sparrowPontes) !== false,
+    maxVertices: opcoes.maxVertices || config.sparrowMaxVertices || undefined,
+    // `porFora: false` volta a engrossar em blocos (ver `contornoPorFora`).
+    porFora: (opcoes.porFora ?? config.sparrowPorFora) !== false,
+  });
   const instancia = JSON.stringify(instanciaDoSparrow(tipos, colsTecido));
   const partir = opcoes.partir !== false;
   /*
@@ -805,7 +1108,8 @@ export function encolherEncaixe(itens, resultado, config, opcoes = {}) {
    * tem de ser a mesma — os tipos saem das mesmas peças, na mesma ordem.
    */
   const partidaExata = typeof opcoes.partidaDoSparrow === "string" ? opcoes.partidaDoSparrow : null;
-  const partida = partidaExata ? null : (partir ? partidaDoSparrow(resultado, tipos, passo, colsTecido) : null);
+  const propria = partir && !partidaExata && opcoes.partidaPropria === true && deitouPartesSoltas(resultado, tipos);
+  const partida = partidaExata || propria ? null : (partir ? partidaDoSparrow(resultado, tipos, passo, colsTecido) : null);
 
   let melhor = null;
   let melhorJson = null;
@@ -814,6 +1118,8 @@ export function encolherEncaixe(itens, resultado, config, opcoes = {}) {
   const ORIGENS = { 1: "sparrow · exploração", 2: "sparrow · compressão", 3: "sparrow · final" };
   const avaliar = (json, origem) => {
     relatos++;
+    // Para a bancada: todo relato do sparrow (largura da faixa e a hora).
+    if (opcoes.aoRelatar) opcoes.aoRelatar(json, origem);
     let solucao;
     try { solucao = JSON.parse(json); } catch { rejeitados++; return; }
     const novo = resultadoDoSparrow(solucao, tipos, passo, colsTecido, config);
