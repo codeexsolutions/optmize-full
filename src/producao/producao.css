@@ -4072,7 +4072,7 @@ input[data-campo="qtd"],
 :where(.producao) #encaixe-pecas-body { container-type: inline-size; }
 .tabela-cabecalho, .tabela-linha {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 104px 58px 48px;
+  grid-template-columns: minmax(0, 1fr) 104px 58px 48px 32px;
   align-items: center;
   gap: 10px;
 }
@@ -4081,13 +4081,13 @@ input[data-campo="qtd"],
   z-index: 1;
   top: 0;
   height: 28px;
-  padding: 0 14px 0 12px;
+  padding: 0 6px 0 12px;
   border-bottom: 1px solid var(--border);
   background: color-mix(in srgb, var(--text) 14%, var(--card-bg));
   color: var(--text);
   font-size: 11px;
 }
-.tabela-linha { min-height: 36px; padding-right: 14px; user-select: none; }
+.tabela-linha { min-height: 36px; padding-right: 6px; user-select: none; }
 /* Sem contorno laranja: quem mostra a linha da vez é o fundo. */
 .producao .tabela-linha:focus { outline: none; }
 .producao .tabela-linha:focus-visible { background: color-mix(in srgb, var(--text) 12%, transparent); }
@@ -4095,10 +4095,14 @@ input[data-campo="qtd"],
 .tabela-arquivo { display: flex; min-width: 0; align-items: center; gap: 8px; }
 .tabela-arquivo > :not(.nome-da-peca, .peca-thumb) { order: 1; }
 .tabela-medida { color: var(--text-dim); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.producao .tabela-lixeira { display: grid; width: 32px; height: 100%; min-height: 0; place-items: center; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--text-dim); cursor: pointer; }
+.producao .tabela-lixeira:hover { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text); }
+.producao .tabela-lixeira:focus-visible { outline: 2px solid var(--accent-bright); outline-offset: -2px; }
+.tabela-lixeira svg { width: 15px; height: 15px; }
 .ao-fim { text-align: right; }
 .no-meio { text-align: center; }
 @container (max-width: 30rem) {
-  .tabela-cabecalho, .tabela-linha { grid-template-columns: minmax(0, 1fr) auto 48px; gap: 10px; }
+  .tabela-cabecalho, .tabela-linha { grid-template-columns: minmax(0, 1fr) auto 48px 32px; gap: 10px; }
   .tabela-cabecalho > .ao-fim, .tabela-medida { min-width: 88px; }
   .coluna-peso { display: none; }
 }

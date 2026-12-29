@@ -112,13 +112,17 @@ function pilhasPossiveis(risco, falta, sobraMaxima, maxCamadas, soAMaisAlta) {
  * `pedido`: `{ cores: [nome], tamanhos: [nome], quantidades: { [cor]: { [tamanho]: n } } }`.
  * `areaPorTamanho`: cm² de uma unidade, `{ [tamanho]: area }`.
  *
+ * `naoCabem`: as composições que quem chama já mediu e passaram da mesa; elas, e
+ * tudo que as contém, ficam de fora. Com a lista (mesmo vazia), quem chama está
+ * medindo: a unidade sozinha não é recusada só pela estimativa.
+ *
  * Devolve `{ enfestos: [{ composicao, camadas, comprimentoEstimado }], ... }`
  * ou `{ erro }`.
  */
 export function planejarEnfestos(pedido, areaPorTamanho, opcoes) {
   const {
     larguraUtil, maxCamadas, maxUnidades = 6, comprimentoDaMesa = null,
-    perdaDePonta = 2, preparoCm = 300, sobraMaxima = 0, aproveitamentoSuposto = 0.8, limiteMs = 4000,
+    perdaDePonta = 2, preparoCm = 300, sobraMaxima = 0, aproveitamentoSuposto = 0.8, limiteMs = 4000, naoCabem = null,
   } = opcoes;
   if (!(larguraUtil > 0)) return { erro: "A largura útil do tecido precisa ser maior que zero." };
   if (!(maxCamadas >= 1)) return { erro: "O enfesto precisa de pelo menos uma camada." };
@@ -138,7 +142,8 @@ export function planejarEnfestos(pedido, areaPorTamanho, opcoes) {
   const unidades = unidadesQueCabem(tamanhos.length, Math.max(1, Math.floor(maxUnidades)));
   const riscos = composicoes(tamanhos.length, unidades, tetos)
     .map((r) => ({ r, comprimento: comprimentoDe(r), unidades: r.reduce((a, b) => a + b, 0) }))
-    .filter((x) => x.comprimento <= mesaUtil);
+    .filter((x) => x.comprimento <= mesaUtil || (naoCabem && x.unidades === 1 && x.comprimento * aproveitamentoSuposto <= mesaUtil))
+    .filter((x) => !naoCabem?.some((c) => tamanhos.every((t, i) => x.r[i] >= (c[t] || 0))));
   const cabeSozinho = tamanhos.filter((_, t) => !riscos.some((x) => x.r[t] === 1 && x.unidades === 1));
   if (cabeSozinho.length) return { erro: `Uma unidade do tamanho ${cabeSozinho.join(", ")} não cabe no comprimento da mesa.` };
 

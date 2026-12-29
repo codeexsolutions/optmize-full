@@ -2296,8 +2296,11 @@ function pesoDaPeca(peca) {
   return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${formatarNumero(bytes / 1024 / 1024, 1)} MB`;
 }
 
-const CABECALHO_DA_TABELA = `<span class="tabela-cabecalho" aria-hidden="true">
-  <span>Arquivo</span><span class="ao-fim">Tamanho</span><span class="ao-fim coluna-peso">Peso</span><span class="no-meio">Cópias</span></span>`;
+/** A lixeira da tabela: a da linha tira o arquivo dela, a do cabeçalho tira todos. */
+const lixeira = (qual, nome) => `<button type="button" class="tabela-lixeira" data-tirar="${qual}" title="${nome}" aria-label="${nome}">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><use href="icones.svg#trash-2" /></svg></button>`;
+const cabecalhoDaTabela = (comArquivo) => `<span class="tabela-cabecalho">
+  <span aria-hidden="true">Arquivo</span><span class="ao-fim" aria-hidden="true">Tamanho</span><span class="ao-fim coluna-peso" aria-hidden="true">Peso</span><span class="no-meio" aria-hidden="true">Cópias</span>${comArquivo ? lixeira("todas", "Tirar todos os arquivos") : ""}</span>`;
 
 /** Peça -> quando ela apareceu na lista, para a animação de chegada. */
 const entradaNaLista = new WeakMap();
@@ -2314,7 +2317,7 @@ function renderPecasEncaixe() {
     // vazias até o fim da tela. Não se clica nela: quem traz arquivo é o botão
     // Trabalho, a mesa ou arrastar.
     encaixePecasBody.innerHTML = `
-      <div class="tabela-molde">${CABECALHO_DA_TABELA}<span class="tabela-sobra"></span></div>`;
+      <div class="tabela-molde">${cabecalhoDaTabela(false)}<span class="tabela-sobra"></span></div>`;
     atualizarPainelDoTrabalho();
     desenharJanelaDaPeca();
     return;
@@ -2322,7 +2325,7 @@ function renderPecasEncaixe() {
 
   const variosPedidos = temVariosPedidos(pecasEncaixe);
 
-  encaixePecasBody.innerHTML = CABECALHO_DA_TABELA;
+  encaixePecasBody.innerHTML = cabecalhoDaTabela(true);
 
   const agora = performance.now();
   let vez = 0;
@@ -2362,6 +2365,7 @@ function renderPecasEncaixe() {
         <input type="number" min="1" step="1" value="${peca.qtd}" data-campo="qtd" data-id="${peca.id}"
                aria-label="Cópias de ${escapeHtml(peca.nome)}"${peca.qtdDoArquivo ? ' title="Quantidade lida do nome do arquivo"' : ""}
                class="h-6.5! min-h-6.5! w-12! rounded-md! p-0! text-center! text-[0.78rem]!" />
+        ${lixeira(peca.id, `Tirar ${escapeHtml(peca.nome)}`)}
       </div>`;
     encaixePecasBody.appendChild(linha);
   });
@@ -2591,13 +2595,13 @@ async function tirarPecas(ids) {
 function escolherEm(lugar, idEm) {
   if (!lugar) return;
   escopo.ouvir(lugar, "click", (e) => {
-    if (mesaArrastada || e.target.closest("input, [data-pedido], .tabela-cabecalho")) return;
+    if (mesaArrastada || e.target.closest("input, [data-pedido], [data-tirar], .tabela-cabecalho")) return;
     const id = idEm(e.target);
     if (id != null) escolherPeca(id, { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey });
     else if (escolhidas.size) { escolhidas.clear(); pintarSelecao(); }
   });
   escopo.ouvir(lugar, "dblclick", (e) => {
-    if (e.ctrlKey || e.metaKey || e.shiftKey || e.target.closest("input, [data-pedido]")) return;
+    if (e.ctrlKey || e.metaKey || e.shiftKey || e.target.closest("input, [data-pedido], [data-tirar]")) return;
     clearTimeout(recolhimento);
     const id = idEm(e.target);
     if (id != null) abrirPeca(id);
@@ -2608,6 +2612,12 @@ escolherEm(encaixePecasBody, (alvo) => {
   return linha ? Number(linha.dataset.peca) : null;
 });
 escolherEm(encaixeFolhas, (alvo) => folhasNaMesa.find((f) => f.peca && f.el.contains(alvo))?.peca.id ?? null);
+
+escopo.ouvir(encaixePecasBody, "click", (e) => {
+  const qual = e.target.closest("[data-tirar]")?.dataset.tirar;
+  if (!qual || carregamentoAtivo) return;
+  void tirarPecas(qual === "todas" ? pecasEncaixe.map((p) => p.id) : [Number(qual)]);
+});
 
 /* Pelo teclado: setas andam (Shift estica), Ctrl+A pega todos, Enter abre, Delete tira, Esc solta. */
 escopo.ouvir(encaixePecasBody, "keydown", (e) => {
@@ -6515,6 +6525,9 @@ function acompanharRisco() {
   else trocarPecas(pecasDaJanela(), tamanhosDaLista());
 }
 
+/** O comprimento da mesa de corte, em cm (0 é sem limite). Volta de uma abertura para a outra. */
+let mesaDeCorte = 0;
+
 function abrirRisco() {
   const enfesto = enfestos.get(areaAtiva);
   useRisco.getState().abrir({
@@ -6527,6 +6540,7 @@ function abrirRisco() {
       espaco: Number(encaixeEspacoInput.value) || 0,
       espacoY: Number(encaixeEspacoYInput.value) || 0,
       minutos: Number(document.getElementById("encaixe-tempo").value) || 1,
+      mesa: mesaDeCorte,
     },
     mudarPeca: (ids, { qtd, nome, tamanho, fio }) => {
       for (const p of pecasEncaixe) {
@@ -6559,6 +6573,7 @@ async function montarDaJanela(ajustes, plano, tecido) {
   const bancada = encaixeComprimentoInput.value;
   escrever(encaixeComprimentoInput, "");
   escrever(document.getElementById("encaixe-tempo"), ajustes.minutos);
+  mesaDeCorte = ajustes.mesa;
   guardarAjustes();
   aplicarSentido();
   try {
@@ -7286,6 +7301,7 @@ escopo.ouvir(btnAjustesOptmizar, "click", () => {
 async function montarEnfestos(plano, tecido) {
   const base = pecasEncaixe;
   let feitos = 0;
+  const compridos = [];
   for (const e of plano) {
     if (!abrirAreaNova(`Enfesto ${feitos + 1}`)) break;
     enfestos.set(areaAtiva, { numero: feitos + 1, tecido, camadas: e.camadas });
@@ -7298,6 +7314,10 @@ async function montarEnfestos(plano, tecido) {
     while (carregamentoAtivo || rodadaMarcada) await new Promise((pronto) => setTimeout(pronto, 200));
     if (areaAtiva !== desta || !ultimoResultado) break;
     feitos++;
+    if (mesaDeCorte && ultimoResultado.consumo + 2 * PONTA_DO_ENFESTO > mesaDeCorte + 0.01) compridos.push(feitos);
+  }
+  if (compridos.length) {
+    mostrarErroEncaixe(`Passou do comprimento da mesa: enfesto ${compridos.join(", ")}. Dê mais tempo de procura ou diminua as peças.`, "aviso");
   }
   if (feitos < plano.length) {
     mostrarErroEncaixe(`Montei ${feitos} de ${plano.length} enfestos. Os outros ficaram de fora.`, "aviso");
@@ -7419,6 +7439,7 @@ function guardarAjustes() {
     giro: encaixeGiroTodasSelect.value,
     sentido: sentidoUnico,
     comprimento: Number(encaixeComprimentoInput.value) || 0,
+    mesaDeCorte,
     // Em segundos, com nome novo: o `tempo` antigo (10–300 s da sugestão)
     // não volta por cima do padrão de 5 min.
     tempoS: tempoAjustadoPeloUsuario ? tempoDeProcuraS() : null,
@@ -7441,6 +7462,7 @@ async function lerAjustesGuardados() {
   } catch {
     return;
   }
+  if (ajustes.mesaDeCorte) mesaDeCorte = ajustes.mesaDeCorte;
   // Quem já abriu o modal e está digitando não perde o que digitou.
   if (ajustesAberto()) return;
   if (ajustes.largura) encaixeLarguraInput.value = ajustes.largura;

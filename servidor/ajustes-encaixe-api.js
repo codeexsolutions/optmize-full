@@ -54,6 +54,9 @@ function limpar(cru) {
     sentido: SENTIDOS.has(a.sentido) ? a.sentido : null,
     // 0 é "sem limite", que é o campo vazio na tela.
     comprimento: numero(a.comprimento, 0, 1_000_000),
+    // A mesa de corte da janela do Risco, em cm. 0 é "sem limite". Não é a
+    // bancada acima: aquela corta o rolo da impressão.
+    mesaDeCorte: numero(a.mesaDeCorte, 0, 10_000),
     // O tempo de procura em segundos (a tela mostra em minutos), de 30 s a
     // 15 min. `null` quando a pessoa não mexeu: aí vale o padrão de 5 min.
     // O `tempo` antigo saiu de propósito: era a sugestão de 10–300 s.

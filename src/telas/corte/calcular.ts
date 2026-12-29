@@ -28,6 +28,7 @@ const encolhimento = (t: Tecido) => ({ encolheComprimento: t.encolheComprimento,
 /** As cores e quantidades viram enfestos, num worker próprio. */
 export function calcularPlano(pedido: { cores: string[]; tamanhos: string[]; quantidades: Record<string, Record<string, number>> }, areas: Record<string, number>, opcoes: {
   larguraUtil: number; maxCamadas: number; comprimentoDaMesa: number | null; maxUnidades?: number; perdaDePonta?: number; sobraMaxima?: number; preparoCm?: number;
+  naoCabem?: Record<string, number>[];
 }): Promise<EnfestoPlanejado[]> {
   return new Promise((pronto, falhou) => {
     const w = new Worker(new URL("../../motores/cortePlanoWorker.js", import.meta.url), { type: "module" });
@@ -36,6 +37,39 @@ export function calcularPlano(pedido: { cores: string[]; tamanhos: string[]; qua
     w.onmessage = (e) => fim(() => (e.data.erro ? falhou(new Error(e.data.erro)) : pronto(e.data.enfestos)));
     w.postMessage({ pedido, areas, opcoes: { aproveitamentoSuposto: SUPOSTO, ...opcoes } });
   });
+}
+
+/** Quantos riscos compridos demais o plano aceita trocar antes de entregar como está. */
+const TROCAS = 24;
+
+/**
+ * O plano que cabe na mesa DE VERDADE: o plano estima o comprimento pela área, e
+ * um risco de peças grandes pode passar. Cada composição é medida; a que passa
+ * sai, e o plano é refeito sem ela. `medir` devolve cm, ou null se desistiram.
+ */
+export async function planejarNaMesa(
+  pedido: Parameters<typeof calcularPlano>[0], areas: Record<string, number>,
+  opcoes: Parameters<typeof calcularPlano>[2] & { comprimentoDaMesa: number; perdaDePonta: number },
+  medir: (composicao: Record<string, number>, cabe: number) => Promise<number | null>,
+): Promise<EnfestoPlanejado[] | null> {
+  const cabe = opcoes.comprimentoDaMesa - 2 * opcoes.perdaDePonta;
+  const naoCabem: Record<string, number>[] = [];
+  const cabem = new Set<string>();
+  for (;;) {
+    const plano = await calcularPlano(pedido, areas, { ...opcoes, naoCabem });
+    let trocou = false;
+    for (const { composicao } of plano) {
+      const chave = JSON.stringify(composicao);
+      if (cabem.has(chave)) continue;
+      const comprimento = await medir(composicao, cabe);
+      if (comprimento === null) return null;
+      if (comprimento <= cabe + 0.01) { cabem.add(chave); continue; }
+      naoCabem.push(composicao);
+      trocou = true;
+      break;
+    }
+    if (!trocou || naoCabem.length >= TROCAS) return plano;
+  }
 }
 
 export function planejar(ordem: Ordem, pecas: PecaDoMolde[]): Promise<EnfestoPlanejado[]> {
@@ -86,17 +120,21 @@ export async function calcularRisco(plano: Plano, enfesto: Enfesto, doMolde: Pec
 }
 
 /** Um risco rápido, só para a janela mostrar enquanto se preenche. O de verdade é o do Encaixe. */
-export async function simularRisco(pecas: (PecaDoRisco & { sentido: string })[], { largura, folga, tempoMs, deveParar }: {
+export async function simularRisco(pecas: (PecaDoRisco & { sentido: string })[], { largura, folga, tempoMs, deveParar, basta = 0 }: {
   largura: number; folga: number; tempoMs: number; deveParar: () => boolean;
+  /** Chegou neste comprimento, em cm, não precisa procurar mais. */
+  basta?: number;
 }): Promise<{ posicoes: Posicao[]; comprimento: number; aproveitamento: number } | null> {
   const passo = Math.max(0.4, largura / 400);
   const raio = Math.ceil(folga / 2 / passo - 1e-9);
   const itens = itensParaOMotor(pecas, { passo, raio, giro: "180" })
     .map((item: { indice: number }) => ({ ...item, giro: pecas[item.indice]!.sentido === "vira" ? "180" : "fixa" }));
+  let bastou = false;
   const resultado = await buscarMelhorEncaixeEmParalelo(itens, {
     larguraTecido: largura, espaco: folga, passo, raio, alturaMax: 0, comprimentoBancada: 0,
     tempoMaximoMs: tempoMs, msSemGanho: tempoMs, memoria: null, alvo: null, rede: null, redeMadura: false,
-    deveParar, aoProgredir: () => {},
+    deveParar: () => bastou || deveParar(),
+    aoProgredir: (e: { consumo?: number }) => { if (e.consumo && e.consumo > 0 && e.consumo <= basta) bastou = true; },
   } as any) as any;
   if (!resultado || deveParar()) return null;
   if (resultado.naoEncaixadas?.length) throw new Error("Nem todas as peças couberam na largura do tecido.");

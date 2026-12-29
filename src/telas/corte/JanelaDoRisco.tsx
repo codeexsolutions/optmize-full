@@ -12,7 +12,7 @@ import { JanelaSolta } from "../../casca/JanelaSolta";
 import { coresPedidas, pedidoNovo, useRisco, type Abertura, type AjustesDoRisco, type CorDoRisco, type Fio, type PecaDaLista, type PedidoDoRisco } from "../../estado/risco";
 import { areaDoContorno, pontoNoTecido } from "../../motores/corteGeometria";
 import { desenharMesaDeCorte, escalaDaMesa, REGUA_DA_MESA } from "../../motores/desenhoDoEncaixe";
-import { calcularPlano, PONTA_DO_ENFESTO, simularRisco, somar, type EnfestoPlanejado } from "./calcular";
+import { calcularPlano, planejarNaMesa, PONTA_DO_ENFESTO, simularRisco, somar, type EnfestoPlanejado } from "./calcular";
 import { mensagem, n } from "./campos";
 
 /** A cor do tecido pelo nome que a pessoa escreveu; a que não se conhece ganha uma da vez. */
@@ -71,18 +71,28 @@ export function JanelaDoRisco({ aberta }: { aberta: Abertura }) {
   const fila = useRef<Promise<unknown>>(Promise.resolve());
 
   // O PLANO: que tamanhos vão em cada risco, e quantas folhas de cada cor.
-  const chaveDoPlano = JSON.stringify([cores, a.largura, pedido.folhas, pecas.map((p) => [p.id, p.qtd, p.tamanho, p.largura, p.altura, p.fio])]);
+  const chaveDoPlano = JSON.stringify([cores, a.largura, pedido.folhas, pecas.map((p) => [p.id, p.qtd, p.tamanho, p.largura, p.altura, p.fio]), a.mesa, a.mesa ? [a.espaco, a.espacoY] : null]);
   const [planoDe, setPlanoDe] = useState("");
   useEffect(() => {
     let vivo = true;
     setCalculando(true);
     const espera = setTimeout(async () => {
       try {
-        const novo = cores.length === 0 ? null : await calcularPlano(
-          { cores: cores.map((c) => c.nome), tamanhos, quantidades: Object.fromEntries(cores.map((c) => [c.nome, c.quantidades])) },
-          Object.fromEntries(tamanhos.map((t) => [t, pecas.filter((p) => p.tamanho === t).reduce((s, p) => s + p.qtd * areaDoContorno(p.contorno), 0)])),
-          { larguraUtil: a.largura, maxCamadas: pedido.folhas, comprimentoDaMesa: null, perdaDePonta: PONTA_DO_ENFESTO },
-        );
+        const pedidoDoPlano = { cores: cores.map((c) => c.nome), tamanhos, quantidades: Object.fromEntries(cores.map((c) => [c.nome, c.quantidades])) };
+        const areas = Object.fromEntries(tamanhos.map((t) => [t, pecas.filter((p) => p.tamanho === t).reduce((s, p) => s + p.qtd * areaDoContorno(p.contorno), 0)]));
+        const opcoes = { larguraUtil: a.largura, maxCamadas: pedido.folhas, perdaDePonta: PONTA_DO_ENFESTO };
+        const medir = (composicao: Record<string, number>, cabe: number) => {
+          const vez = fila.current.then(async () => {
+            if (!vivo) return null;
+            const r = await simularRisco(pecasDe(pecas, composicao), { largura: a.largura, folga: Math.max(a.espaco, a.espacoY), tempoMs: 1200, basta: cabe, deveParar: () => !vivo });
+            return r && r.comprimento;
+          });
+          fila.current = vez.catch(() => {});
+          return vez;
+        };
+        const novo = cores.length === 0 ? null
+          : a.mesa ? await planejarNaMesa(pedidoDoPlano, areas, { ...opcoes, comprimentoDaMesa: a.mesa }, medir)
+            : await calcularPlano(pedidoDoPlano, areas, { ...opcoes, comprimentoDaMesa: null });
         if (!vivo) return;
         setErro(""); setPlano(novo); setQual(0); setPlanoDe(chaveDoPlano);
       } catch (e) { if (vivo) { setErro(mensagem(e)); setPlano(null); setSim(null); setCalculando(false); setPlanoDe(""); } }
@@ -139,6 +149,7 @@ export function JanelaDoRisco({ aberta }: { aberta: Abertura }) {
   const trocarCor = (i: number, m: Partial<CorDoRisco>) => mudarPedido({ cores: pedido.cores.map((c, k) => (k === i ? { ...c, ...m } : c)) });
   const totalDa = (c: CorDoRisco) => tamanhos.reduce((s, t) => s + (c.quantidades[t] || 0), 0);
   const folha = sim ? (sim.comprimento + 2 * PONTA_DO_ENFESTO) / 100 : 0;
+  const passaDaMesa = !!sim && a.mesa > 0 && folha * 100 > a.mesa + 0.01;
   const pronto = !erro && planoDe === chaveDoPlano;
 
   return (
@@ -212,6 +223,7 @@ export function JanelaDoRisco({ aberta }: { aberta: Abertura }) {
           <h3>Mesa de corte</h3>
           <div className="risco-tecido">
               <Campo rotulo="Largura da mesa"><Numero nome="Largura da mesa" unidade="cm" valor={a.largura} min={10} max={2000} mudar={(v) => ajustar({ largura: v ?? 160 })} /></Campo>
+              <Campo rotulo="Comprimento da mesa"><Numero nome="Comprimento da mesa" unidade="cm" valor={a.mesa || null} min={20} max={10000} vazio="sem limite" mudar={(v) => ajustar({ mesa: v ?? 0 })} /></Campo>
               {!enfesto && <Campo rotulo="Máximo de folhas"><Numero nome="Máximo de folhas" unidade="folhas" valor={pedido.folhas} min={1} max={500} mudar={(v) => mudarPedido({ folhas: Math.floor(v ?? 50) })} /></Campo>}
               <Campo rotulo="Espaçamento X"><Numero nome="Espaçamento X" unidade="cm" valor={a.espaco} min={0} max={10} passo={0.1} mudar={(v) => ajustar({ espaco: v ?? 0 })} /></Campo>
               <Campo rotulo="Espaçamento Y"><Numero nome="Espaçamento Y" unidade="cm" valor={a.espacoY} min={0} max={10} passo={0.1} mudar={(v) => ajustar({ espacoY: v ?? 0 })} /></Campo>
@@ -233,11 +245,16 @@ export function JanelaDoRisco({ aberta }: { aberta: Abertura }) {
               ))}
             </div>
           )}
+          {passaDaMesa && !calculando && (
+            <p className="risco-passa" role="status">
+              {`Com as pontas, dá ${n(folha)} m e passa da mesa de ${n(a.mesa / 100)} m. ${enfesto || plano ? "Refaça o pedido com menos peças por risco." : "Diminua a quantidade de cada peça e ponha o total em Roupas de cada cor: ele é dividido em enfestos que cabem na mesa."}`}
+            </p>
+          )}
           {sim && (
             <p className="risco-numeros">
               <span>Comprimento <b>{n(sim.comprimento / 100)} m</b></span>
               <span>Aproveitamento <b>{n(sim.aproveitamento * 100, 1)}%</b></span>
-              {somar(camadas) > 0 && <span>Comprimento (enfesto) <b>{n(somar(camadas) * folha)} m</b></span>}
+              {somar(camadas) > 0 && <span>Tecido gasto no enfesto <b>{n(somar(camadas) * folha)} m</b></span>}
             </p>
           )}
         </div>

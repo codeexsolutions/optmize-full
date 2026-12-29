@@ -12,7 +12,12 @@
 ;   2. fecha o programa;
 ;   3. guarda a versão antiga em `antigo.tmp`, item por item;
 ;   4. põe a nova no lugar, e só então apaga a antiga.
-; Se algo travar no 3 ou no 4, a antiga volta inteira e é reaberta.
+; Se algo travar no 3 ou no 4, ou o antivírus apagar o programa novo, a antiga
+; volta inteira e é reaberta.
+;
+; A ATUALIZAÇÃO APARECE NA TELA (2026-12-29). O atualizador abre isto com /S, e
+; num PC lento eram minutos com o programa fechado e nada à vista: parecia que
+; ele tinha sumido. Com /UPDATE a janela mostra só o andamento e fecha sozinha.
 ;
 ; ITEM POR ITEM, e não a pasta toda: quem escolheu instalar numa pasta com
 ; outras coisas dentro não pode perdê-las. A lista (itens.nsh) sai do build.
@@ -51,10 +56,14 @@ VIAddVersionKey /LANG=1046 "ProductVersion" "${VERSAO}"
 !define MUI_HEADERIMAGE
 !define MUI_HEADERIMAGE_BITMAP "${ICONES}\instalador-cabecalho.bmp"
 !define MUI_WELCOMEFINISHPAGE_BITMAP "${ICONES}\instalador-lateral.bmp"
+!define MUI_PAGE_CUSTOMFUNCTION_PRE PularNaAtualizacao
 !insertmacro MUI_PAGE_WELCOME
+!define MUI_PAGE_CUSTOMFUNCTION_PRE PularNaAtualizacao
 !insertmacro MUI_PAGE_DIRECTORY
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW TrazerParaFrente
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${EXE}"
+!define MUI_PAGE_CUSTOMFUNCTION_PRE PularNaAtualizacao
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
@@ -64,6 +73,15 @@ Var Atualizando
 Var Reabrir
 Var JaTinha
 Var Falhou
+
+Function PularNaAtualizacao
+  ${If} $Atualizando == "1"
+    Abort
+  ${EndIf}
+FunctionEnd
+Function TrazerParaFrente
+  BringToFront
+FunctionEnd
 
 ; Sem `/T`: na atualização o instalador é filho do programa, e cairia junto.
 ; O servidor tem nome próprio e é encerrado por ele.
@@ -142,6 +160,8 @@ Function .onInit
   ${GetOptions} $R0 "/UPDATE" $R1
   ${IfNot} ${Errors}
     StrCpy $Atualizando "1"
+    SetSilent normal
+    SetAutoClose true
   ${EndIf}
   StrCpy $Reabrir "0"
   ClearErrors
@@ -168,6 +188,14 @@ Function Desistir
   SetErrorLevel 2
 FunctionEnd
 
+; Na atualização a janela fecha junto com o aviso: o programa antigo já reabriu.
+Function Encerrar
+  ${If} $Atualizando == "1"
+    Quit
+  ${EndIf}
+  Abort
+FunctionEnd
+
 Section "Optimize"
   StrCpy $Falhou ""
   StrCpy $JaTinha "0"
@@ -184,19 +212,23 @@ Section "Optimize"
     StrCpy $JaTinha "1"
   ${EndIf}
 
-  DetailPrint "Extraindo a versão ${VERSAO}"
+  SetDetailsPrint both
+  DetailPrint "Preparando o Optmize ${VERSAO}. Não desligue o computador."
+  SetDetailsPrint listonly
   ClearErrors
   SetOutPath "$INSTDIR\novo.tmp"
   File /r "${PROGRAMA}\*.*"
   WriteUninstaller "$INSTDIR\novo.tmp\uninstall.exe"
   ${If} ${Errors}
     Call Desistir
-    MessageBox MB_OK|MB_ICONSTOP "Não deu para extrair o Optmize. Confira o espaço em disco e tente de novo." /SD IDOK
-    Abort
+    MessageBox MB_OK|MB_ICONSTOP|MB_TOPMOST|MB_SETFOREGROUND "Não deu para extrair o Optmize. Confira o espaço em disco e tente de novo." /SD IDOK
+    Call Encerrar
   ${EndIf}
   SetOutPath "$TEMP"
 
-  DetailPrint "Trocando a versão"
+  SetDetailsPrint both
+  DetailPrint "Quase pronto: trocando a versão"
+  SetDetailsPrint listonly
   !insertmacro FECHAR
   Sleep 700
   CreateDirectory "$INSTDIR\antigo.tmp"
@@ -207,8 +239,18 @@ Section "Optimize"
     !insertmacro CADA_ITEM DEVOLVER
     RMDir "$INSTDIR\antigo.tmp"
     Call Desistir
-    MessageBox MB_OK|MB_ICONEXCLAMATION "Outro programa está usando os arquivos do Optmize (costuma ser o antivírus):$\n$R9$\n$\nA versão instalada continua como estava. Espere um minuto e tente de novo." /SD IDOK
-    Abort
+    MessageBox MB_OK|MB_ICONEXCLAMATION|MB_TOPMOST|MB_SETFOREGROUND "Outro programa está usando os arquivos do Optmize (costuma ser o antivírus):$\n$R9$\n$\nA versão instalada continua como estava. Espere um minuto e tente de novo." /SD IDOK
+    Call Encerrar
+  ${EndIf}
+  ; O antivírus às vezes apaga o programa segundos depois de ele chegar. A antiga
+  ; ainda está guardada: ela volta, em vez de a pessoa ficar sem nada.
+  Sleep 1500
+  ${IfNot} ${FileExists} "$INSTDIR\${EXE}"
+    !insertmacro CADA_ITEM DEVOLVER
+    RMDir "$INSTDIR\antigo.tmp"
+    Call Desistir
+    MessageBox MB_OK|MB_ICONEXCLAMATION|MB_TOPMOST|MB_SETFOREGROUND "O antivírus deste computador apagou o Optmize durante a instalação. Libere o Optmize no antivírus e instale de novo." /SD IDOK
+    Call Encerrar
   ${EndIf}
   RMDir /r "$INSTDIR\antigo.tmp"
   RMDir /r "$INSTDIR\novo.tmp"
@@ -240,6 +282,12 @@ Section "Optimize"
     ${Else}
       Rename "$SMPROGRAMS\${NOME}.lnk" "$SMPROGRAMS\${VISIVEL}.lnk"
       Rename "$DESKTOP\${NOME}.lnk" "$DESKTOP\${VISIVEL}.lnk"
+      ; No menu Iniciar ele tem de existir sempre: é onde a pessoa o procura.
+      ${IfNot} ${FileExists} "$SMPROGRAMS\${VISIVEL}.lnk"
+        SetOutPath "$INSTDIR"
+        CreateShortcut "$SMPROGRAMS\${VISIVEL}.lnk" "$INSTDIR\${EXE}"
+        SetOutPath "$TEMP"
+      ${EndIf}
     ${EndIf}
   !endif
   ; O Windows guarda ícone por caminho: sem o aviso, o antigo continua na tela.
@@ -250,8 +298,7 @@ Section "Optimize"
 SectionEnd
 
 Function .onInstSuccess
-  ${If} ${Silent}
-  ${AndIf} $Reabrir == "1"
+  ${If} $Reabrir == "1"
     Exec '"$INSTDIR\${EXE}"'
   ${EndIf}
 FunctionEnd

@@ -137,6 +137,25 @@ function dxfAama(blocos, unidade = "METRIC") {
     assert.ok(pior <= 0.03);
   });
 
+  await caso("plano: o risco medido que passou da mesa sai do plano, e tudo que o contém também", () => {
+    const pedido = { cores: ["x"], tamanhos: ["P", "M"], quantidades: { x: { P: 40, M: 40 } } };
+    const areas = { P: 9000, M: 10000 };
+    const op = { larguraUtil: 160, maxCamadas: 50, comprimentoDaMesa: 368, perdaDePonta: 2, aproveitamentoSuposto: 0.75 };
+    const naoCabem = [{ P: 2, M: 1 }, { P: 1, M: 2 }];
+    const p = c.planejarEnfestos(pedido, areas, { ...op, naoCabem });
+    assert.ok(!p.erro, p.erro);
+    for (const e of p.enfestos) {
+      assert.ok(e.comprimentoEstimado + 4 <= 368 + 1e-9);
+      assert.ok(!naoCabem.some((n) => (e.composicao.P || 0) >= n.P && (e.composicao.M || 0) >= n.M));
+    }
+    for (const t of ["P", "M"]) assert.equal(p.enfestos.reduce((s, e) => s + (e.camadas.x || 0) * (e.composicao[t] || 0), 0), 40);
+    // Medindo, a unidade sozinha só é recusada depois de medida.
+    const justa = { ...op, comprimentoDaMesa: 80 };
+    assert.match(c.planejarEnfestos(pedido, areas, justa).erro, /mesa/);
+    assert.ok(!c.planejarEnfestos(pedido, areas, { ...justa, naoCabem: [] }).erro);
+    assert.match(c.planejarEnfestos(pedido, areas, { ...justa, naoCabem: [{ M: 1 }] }).erro, /tamanho M não cabe/);
+  });
+
   await caso("plano: diz o que não dá (mesa curta, tamanho sem molde, ordem vazia)", () => {
     const base = { cores: ["x"], tamanhos: ["P"], quantidades: { x: { P: 5 } } };
     assert.match(c.planejarEnfestos(base, { P: 9000 }, { larguraUtil: 100, maxCamadas: 5, comprimentoDaMesa: 50 }).erro, /mesa/);

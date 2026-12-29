@@ -18,7 +18,7 @@ export interface PecaDaLista {
   largura: number; altura: number; contorno: P[]; furos: P[][];
 }
 /** O que mora nos campos do Encaixe: a janela lê daqui e devolve ao montar. */
-export interface AjustesDoRisco { largura: number; espaco: number; espacoY: number; minutos: number }
+export interface AjustesDoRisco { largura: number; espaco: number; espacoY: number; minutos: number; /** O comprimento da mesa de corte, em cm; 0 é sem limite. */ mesa: number }
 
 export const pedidoNovo = (): PedidoDoRisco => ({ tecido: "", folhas: 50, cores: [{ nome: "", quantidades: {} }] });
 
