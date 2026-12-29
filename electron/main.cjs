@@ -262,7 +262,7 @@ async function abrirPrincipal(alvo) {
   fecharLancador();
 }
 
-ipcMain.handle("casca", async (evento, comando) => {
+ipcMain.handle("casca", async (evento, comando, dados) => {
   // Só a página do sistema, no quadro principal dela, manda na janela.
   if (!principal || evento.sender !== tela || evento.senderFrame !== tela.mainFrame) return null;
   const janela = principal;
@@ -271,9 +271,17 @@ ipcMain.handle("casca", async (evento, comando) => {
   if (comando === "plugin:window|is_maximized") return dev ? dev.cheia() : janela.isMaximized();
   if (comando === "escolher_pasta") {
     const { canceled, filePaths } = await dialog.showOpenDialog(janela, {
-      title: "Pasta de saída do RIP", buttonLabel: "Salvar aqui", properties: ["openDirectory", "createDirectory"],
+      title: "Pasta de saída", buttonLabel: "Salvar aqui", properties: ["openDirectory", "createDirectory"],
     });
     return canceled ? null : filePaths[0];
+  }
+  if (comando === "escolher_onde_salvar") {
+    const nome = path.basename(String((dados && dados.nome) || "encaixe.pdf"));
+    // O Windows lembra a última pasta sozinho quando só o nome é sugerido.
+    const { canceled, filePath } = await dialog.showSaveDialog(janela, {
+      title: "Salvar o PDF", defaultPath: nome, filters: [{ name: "PDF em tamanho real", extensions: ["pdf"] }],
+    });
+    return canceled || !filePath ? null : filePath;
   }
   if (comando === "plugin:window|toggle_maximize") {
     if (dev) dev.alternar(); else if (janela.isMaximized()) janela.unmaximize(); else janela.maximize();

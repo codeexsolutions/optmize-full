@@ -203,9 +203,12 @@ router.post("/arte", express.raw({ limit: "400mb", type: () => true }), async (r
   guardadas.artes.set(chave, arquivo);
   try {
     // Assíncrono: uma arte de 40 MB gravada de uma vez seguraria o servidor.
+    // O Windows limpa a pasta temporária por conta própria, e a sessão ainda aponta para ela.
+    await fs.promises.mkdir(guardadas.pasta, { recursive: true });
     await fs.promises.writeFile(arquivo, req.body);
   } catch (erro) {
     guardadas.artes.delete(chave);
+    console.error("[encaixe-pdf] não deu para guardar a arte:", erro);
     return res.status(500).json({ error: `Não deu para guardar a arte: ${erro.message}` });
   }
   guardadas.criadaEm = Date.now();
@@ -1674,6 +1677,28 @@ router.post("/pasta-de-saida", (req, res) => {
 router.post("/pdf", (req, res) => exportar(req, res, "pdf"));
 router.post("/rip", (req, res) => exportar(req, res, "rip"));
 
+/*
+ * O PDF VAI DIRETO PARA A PASTA ESCOLHIDA (2026-12-29). No programa instalado a
+ * caixa de salvar é a do Windows (`escolher_onde_salvar`, em electron/main.cjs) e
+ * quem grava é este servidor. Pela janela, o Chromium recusava a gravação com "An
+ * attempt was made to write to a file or directory which could not be modified".
+ */
+function recadoDaGravacao(erro, arquivo) {
+  if (["EBUSY", "EPERM", "EACCES"].includes(erro.code)) {
+    return fs.existsSync(arquivo)
+      ? `O arquivo "${path.basename(arquivo)}" está aberto em outro programa ou é só de leitura. Feche-o, ou salve com outro nome.`
+      : `O Windows não deixou gravar em ${path.dirname(arquivo)}. Escolha outra pasta.`;
+  }
+  if (erro.code === "ENOENT") return `A pasta ${path.dirname(arquivo)} não está acessível. Escolha outra.`;
+  if (erro.code === "ENOSPC") return "Não há espaço no disco para gravar o PDF.";
+  return `Não deu para gravar o PDF: ${erro.message}`;
+}
+
+/** Prova que o arquivo escolhido pode ser gravado, sem mexer no que já está lá. */
+function provarDestino(arquivo) {
+  if (fs.existsSync(arquivo)) fs.closeSync(fs.openSync(arquivo, "r+"));
+}
+
 async function exportar(req, res, saida) {
   limparAntigas();
   const pedido = String(req.body && req.body.pedido || "");
@@ -1895,6 +1920,12 @@ async function exportar(req, res, saida) {
     return;
   }
 
+  const salvarEm = req.body.salvarEm ? String(req.body.salvarEm) : null;
+  if (salvarEm && (!path.isAbsolute(salvarEm) || !/\.pdf$/i.test(salvarEm))) {
+    return res.status(400).json({ error: "Escolha de novo onde salvar o PDF." });
+  }
+  const parcial = salvarEm && `${salvarEm}.${crypto.randomBytes(4).toString("hex")}.parte`;
+
   let pastaPdf;
   let destino;
   let concluido;
@@ -1920,6 +1951,16 @@ async function exportar(req, res, saida) {
       andar({ fase: "montando", feitas: 0, total: posicoes.length });
       await motor.rodar(await pedidoDoMotor(pastaPdf, arquivoPdf), { aoAndar: contarDoMotor });
     }
+    // A cópia vem ANTES da metragem: pasta que não grava não pode gastar o plano.
+    if (salvarEm) {
+      try {
+        provarDestino(salvarEm);
+        await fs.promises.copyFile(arquivoPdf, parcial);
+      } catch (erro) {
+        console.error("[encaixe-pdf] não gravou no destino:", erro);
+        return res.status(500).json({ error: recadoDaGravacao(erro, salvarEm) });
+      }
+    }
     andar({ fase: "conferindo" });
     const cota = await permitirExportacao(comprimentoCm / 100, metrosCaixa, nome);
     if (!cota.permitido) {
@@ -1934,7 +1975,15 @@ async function exportar(req, res, saida) {
         podeComprarAvulso: cota.podeComprarAvulso,
       });
     }
-    await new Promise((resolve, reject) => {
+    if (salvarEm) {
+      try {
+        await fs.promises.rename(parcial, salvarEm);
+      } catch (erro) {
+        console.error("[encaixe-pdf] não gravou no destino:", erro);
+        return res.status(500).json({ error: recadoDaGravacao(erro, salvarEm) });
+      }
+      res.json({ salvo: salvarEm });
+    } else await new Promise((resolve, reject) => {
       res.download(arquivoPdf, `${nome || "encaixe"}.pdf`, (erro) => erro ? reject(erro) : resolve());
     });
     if (guardadas && !req.body.manterSessao && !(guardadas.emUso > 1)) apagarSessao(sessao);
@@ -1944,6 +1993,7 @@ async function exportar(req, res, saida) {
     else res.destroy(erro);
   } finally {
     andamentos.delete(pedido);
+    if (parcial) fs.rmSync(parcial, { force: true });
     if (destino && !destino.closed) destino.destroy();
     if (concluido) await concluido.catch(() => {});
     if (guardadas) {

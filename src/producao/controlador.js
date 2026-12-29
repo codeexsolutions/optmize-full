@@ -5085,6 +5085,25 @@ function renderResultado() {
  * download, que é a entrega de sempre. É por isso que ela é chamada ANTES de
  * qualquer `await`: a caixa só abre enquanto o clique ainda é recente.
  */
+/**
+ * A caixa do Windows, pelo programa instalado. `undefined` quando não há como
+ * abri-la (navegador, casca antiga); `null` quando a pessoa desistiu.
+ */
+const pedirACasca = async (comando, dados) => {
+  const casca = window.__TAURI_INTERNALS__;
+  return casca ? casca.invoke(comando, dados).catch(() => undefined) : undefined;
+};
+
+/** Onde salvar o PDF: `caminho` quando quem grava é o servidor (ver "O PDF VAI DIRETO", em encaixe-pdf.js). */
+async function escolherOndeSalvarPdf(nomeSugerido) {
+  if (window.__TAURI_INTERNALS__) {
+    const caminho = await pedirACasca("escolher_onde_salvar", { nome: nomeSugerido });
+    if (caminho === null) return null;
+    if (caminho) return { nome: caminho.split(/[\\/]/).pop(), caminho };
+  }
+  return escolherOndeSalvar(nomeSugerido, "PDF em tamanho real", "application/pdf");
+}
+
 function escolherOndeSalvar(nomeSugerido, descricao, tipo) {
   const extensao = nomeSugerido.slice(nomeSugerido.lastIndexOf("."));
 
@@ -5280,7 +5299,13 @@ function avisarQueSalvou(nome) {
  */
 async function escolherPastaDeSaida(quantos, tipo = "PDF") {
   let pasta = null;
-  if (window.showDirectoryPicker) {
+  // No PDF do programa instalado, a pasta é a do Windows e quem grava é o servidor.
+  let caminho;
+  if (tipo === "PDF" && window.__TAURI_INTERNALS__) {
+    caminho = await pedirACasca("escolher_pasta");
+    if (caminho === null) return null;
+  }
+  if (!caminho && window.showDirectoryPicker) {
     try {
       pasta = await window.showDirectoryPicker({ id: "encaixe-pdf", mode: "readwrite" });
     } catch {
@@ -5293,7 +5318,7 @@ async function escolherPastaDeSaida(quantos, tipo = "PDF") {
     kicker: "EXPORTAR EM TAMANHO REAL",
     texto: `O rolo sai em ${quantos} bancadas, e cada uma vira um ${tipo} separado. `
       + `Eles serão gravados como "nome-bancada-01.${tipo.toLowerCase()}", "nome-bancada-02.${tipo.toLowerCase()}", e assim por diante`
-      + `${pasta ? ` na pasta ${pasta.name}` : " na pasta de downloads"}.`,
+      + `${caminho || pasta ? ` na pasta ${caminho || pasta.name}` : " na pasta de downloads"}.`,
     confirmar: "Gerar os arquivos",
     valor: `encaixe-${new Date().toISOString().slice(0, 10)}`,
     exemplo: "nome do trabalho",
@@ -5308,7 +5333,8 @@ async function escolherPastaDeSaida(quantos, tipo = "PDF") {
 
   return {
     base,
-    onde: pasta ? pasta.name : "a pasta de downloads",
+    onde: caminho || (pasta ? pasta.name : "a pasta de downloads"),
+    caminhoDe: (arquivo) => (caminho ? `${caminho.replace(/[\\/]+$/, "")}\\${arquivo}` : undefined),
     async criar(arquivo) {
       if (!pasta) return destinoDeDownload(arquivo);
       const alvo = await pasta.getFileHandle(arquivo, { create: true });
@@ -5718,7 +5744,7 @@ async function tirarEncaixe(ripando) {
    */
   const saida = ripando ? await prepararRipagem(r, nome, bancadas.length) : emPedacos
     ? await escolherPastaDeSaida(bancadas.length)
-    : await escolherOndeSalvar(`${nome}.pdf`, "PDF em tamanho real", "application/pdf");
+    : await escolherOndeSalvarPdf(`${nome}.pdf`);
   if (!saida) return;
 
   // O andamento vai no modal (ver "O ANDAMENTO DO EXPORTAR"); o botão só
@@ -5870,9 +5896,10 @@ async function tirarEncaixe(ripando) {
         posicoes: r.posicoes.map((p) => daPeca(p, 0)),
         // As artes ficam para a próxima exportação (ver `sessaoDasArtes`).
         manterSessao: true,
+        salvarEm: saida.caminho,
       }, (a) => andamento.pdf(a, 0));
-      await saida.gravar(cano);
-      andamento.pronto(saida.nome);
+      if (cano) await saida.gravar(cano);
+      andamento.pronto(saida.caminho || saida.nome);
       avisarQueSalvou(saida.nome);
       avisarSemSigla(visao);
       void guardarParaReposicao(r, saida.nome);
@@ -5904,10 +5931,10 @@ async function tirarEncaixe(ripando) {
         // As artes ficam no servidor para os outros arquivos e para a próxima
         // exportação (ver `sessaoDasArtes`).
         manterSessao: true,
+        salvarEm: saida.caminhoDe(arquivo),
       }, (a) => andamento.pdf(a, i));
 
-      const destino = await saida.criar(arquivo);
-      await destino.gravar(cano);
+      if (cano) await (await saida.criar(arquivo)).gravar(cano);
     }
 
     andamento.pronto(`${bancadas.length} arquivos em ${saida.onde}`);

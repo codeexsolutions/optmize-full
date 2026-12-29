@@ -10,14 +10,14 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 const COMANDOS = new Set([
   "plugin:window|minimize", "plugin:window|toggle_maximize", "plugin:window|is_maximized",
-  "plugin:window|close", "escolher_pasta",
+  "plugin:window|close", "escolher_pasta", "escolher_onde_salvar",
 ]);
 
 contextBridge.exposeInMainWorld("__TAURI_INTERNALS__", {
-  invoke: (comando) => {
+  invoke: (comando, dados) => {
     // Arrastar é do CSS no Electron (`app-region`, posto pelo main.cjs).
     if (comando === "plugin:window|start_dragging") return Promise.resolve();
     if (!COMANDOS.has(comando)) return Promise.reject(new Error(`comando desconhecido: ${comando}`));
-    return ipcRenderer.invoke("casca", comando);
+    return ipcRenderer.invoke("casca", comando, dados);
   },
 });

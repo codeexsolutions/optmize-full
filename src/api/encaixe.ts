@@ -231,10 +231,14 @@ export const encaixeApi = {
       xhr.open("POST", endereco);
       xhr.upload.onprogress = (e) => aoEnviar?.(e.loaded);
       xhr.onload = () => pronto({ status: xhr.status, texto: xhr.responseText });
-      xhr.onerror = () => falhou(new Error("o servidor não aceitou uma das artes."));
+      xhr.onerror = () => falhou(new Error("uma das artes não pôde ser enviada: o arquivo mudou no disco ou o programa parou de responder. Coloque a arte de novo na lista."));
       xhr.send(arte);
     });
-    if (status < 200 || status >= 300) throw new Error("o servidor não aceitou uma das artes.");
+    if (status < 200 || status >= 300) {
+      let motivo = "";
+      try { const r = JSON.parse(texto); motivo = r.error || r.message || ""; } catch { /* sem recado */ }
+      throw new Error(motivo || `o servidor não aceitou uma das artes (erro ${status}).`);
+    }
     aoEnviar?.(arte.size);
     let resposta: { legivel?: boolean } = {};
     try { resposta = JSON.parse(texto); } catch { /* sem corpo: vale como legível */ }
@@ -248,8 +252,10 @@ export const encaixeApi = {
    * que a pessoa escolheu antes de exportar (ver `escolherOndeSalvar`, na
    * tela): o PDF escorre do servidor direto para o disco, sem passar inteiro
    * pela memória do navegador. Um encaixe de 11 metros não é pequeno.
+   *
+   * Com `salvarEm` (o programa instalado) quem grava é o servidor, e volta `null`.
    */
-  async pdf(corpo: object, aoAndar?: (andamento: AndamentoDoPdf) => void): Promise<ReadableStream<Uint8Array>> {
+  async pdf(corpo: { salvarEm?: string } & object, aoAndar?: (andamento: AndamentoDoPdf) => void): Promise<ReadableStream<Uint8Array> | null> {
     /*
      * O ANDAMENTO DA MONTAGEM: enquanto o servidor monta, a resposta não
      * chega, então a tela pergunta por ele (`/pdf-andamento`) pelo id deste
@@ -282,6 +288,7 @@ export const encaixeApi = {
       const erro = await resposta.json().catch(() => ({}));
       throw new Error(erro.error || "O servidor não conseguiu gerar o PDF.");
     }
+    if (corpo.salvarEm) return null;
     if (!resposta.body) throw new Error("O servidor não mandou o PDF.");
     if (!aoAndar) return resposta.body;
 
