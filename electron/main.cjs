@@ -252,7 +252,7 @@ async function abrirPrincipal(alvo) {
   // Refeito a cada carga: o login recarrega a página, e o CSS vai junto.
   pagina.on("did-finish-load", () => {
     if (sistema) void pagina.insertCSS(
-      ".barra-da-janela { -webkit-app-region: drag } .barra-da-janela :is(button, select, label) { -webkit-app-region: no-drag }");
+      ".barra-da-janela { -webkit-app-region: drag } .barra-da-janela :is(a, button, input, select, label) { -webkit-app-region: no-drag }");
   });
 
   if (sistema) await pagina.loadURL(alvo); else await pagina.loadFile(path.join(JANELAS, alvo));
