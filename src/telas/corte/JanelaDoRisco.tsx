@@ -11,8 +11,9 @@ import { Campo, Etapa, Numero } from "../../casca/JanelaDoPadrao";
 import { JanelaSolta } from "../../casca/JanelaSolta";
 import { coresPedidas, pedidoNovo, useRisco, type Abertura, type AjustesDoRisco, type CorDoRisco, type Fio, type PecaDaLista, type PedidoDoRisco } from "../../estado/risco";
 import { areaDoContorno, pontoNoTecido } from "../../motores/corteGeometria";
+import { copiasNoEnfesto } from "../../motores/cortePlano";
 import { desenharMesaDeCorte, escalaDaMesa, REGUA_DA_MESA } from "../../motores/desenhoDoEncaixe";
-import { calcularPlano, planejarNaMesa, PONTA_DO_ENFESTO, simularRisco, somar, type EnfestoPlanejado } from "./calcular";
+import { calcularPlano, planejarNaMesa, PONTA_DO_ENFESTO, repartirNaMesa, simularRisco, somar, type EnfestoPlanejado } from "./calcular";
 import { mensagem, n } from "./campos";
 
 /** A cor do tecido pelo nome que a pessoa escreveu; a que não se conhece ganha uma da vez. */
@@ -42,9 +43,9 @@ function EscolhaDoFio({ rotulo, valor, mudar }: { rotulo: string; valor: Fio | n
 
 interface Simulado { pecas: (PecaDoRisco & { cor: string; sentido: Fio })[]; posicoes: Posicao[]; comprimento: number; aproveitamento: number; largura: number }
 
-/** As peças de um enfesto; sem composição, a lista como está. */
-const pecasDe = (lista: PecaDaLista[], composicao: Record<string, number> | null) => lista
-  .map((p) => ({ ...p, copias: p.qtd * (composicao ? composicao[p.tamanho] ?? 0 : 1) }))
+/** As peças de um enfesto; sem ele, a lista como está. */
+const pecasDe = (lista: PecaDaLista[], enfesto: Pick<EnfestoPlanejado, "composicao" | "partes"> | null) => lista
+  .map((p) => ({ ...p, copias: enfesto ? copiasNoEnfesto(p.qtd, p.tamanho, enfesto) : p.qtd }))
   .filter((p) => p.copias > 0)
   .map((p) => ({ nome: p.nome, papel: null, tamanho: p.tamanho, quantidade: p.qtd, copias: p.copias, largura: p.largura, altura: p.altura, contorno: p.contorno, furos: p.furos, piques: [], fio: [], sentido: p.fio, cor: p.cor }));
 
@@ -71,7 +72,8 @@ export function JanelaDoRisco({ aberta }: { aberta: Abertura }) {
   const fila = useRef<Promise<unknown>>(Promise.resolve());
 
   // O PLANO: que tamanhos vão em cada risco, e quantas folhas de cada cor.
-  const chaveDoPlano = JSON.stringify([cores, a.largura, pedido.folhas, pecas.map((p) => [p.id, p.qtd, p.tamanho, p.largura, p.altura, p.fio]), a.mesa, a.mesa ? [a.espaco, a.espacoY] : null]);
+  const corDaLista = pedido.cores[0]?.nome.trim() || "Cor 1";
+  const chaveDoPlano = JSON.stringify([cores.length ? cores : corDaLista, a.largura, pedido.folhas, pecas.map((p) => [p.id, p.qtd, p.tamanho, p.largura, p.altura, p.fio]), a.mesa, a.mesa ? [a.espaco, a.espacoY] : null]);
   const [planoDe, setPlanoDe] = useState("");
   useEffect(() => {
     let vivo = true;
@@ -81,17 +83,19 @@ export function JanelaDoRisco({ aberta }: { aberta: Abertura }) {
         const pedidoDoPlano = { cores: cores.map((c) => c.nome), tamanhos, quantidades: Object.fromEntries(cores.map((c) => [c.nome, c.quantidades])) };
         const areas = Object.fromEntries(tamanhos.map((t) => [t, pecas.filter((p) => p.tamanho === t).reduce((s, p) => s + p.qtd * areaDoContorno(p.contorno), 0)]));
         const opcoes = { larguraUtil: a.largura, maxCamadas: pedido.folhas, perdaDePonta: PONTA_DO_ENFESTO };
-        const medir = (composicao: Record<string, number>, cabe: number) => {
+        const medir = (e: Pick<EnfestoPlanejado, "composicao" | "partes">, cabe: number) => {
           const vez = fila.current.then(async () => {
             if (!vivo) return null;
-            const r = await simularRisco(pecasDe(pecas, composicao), { largura: a.largura, folga: Math.max(a.espaco, a.espacoY), tempoMs: 1200, basta: cabe, deveParar: () => !vivo });
+            const r = await simularRisco(pecasDe(pecas, e), { largura: a.largura, folga: Math.max(a.espaco, a.espacoY), tempoMs: 1200, basta: cabe, deveParar: () => !vivo });
             return r && r.comprimento;
           });
           fila.current = vez.catch(() => {});
           return vez;
         };
-        const novo = cores.length === 0 ? null
-          : a.mesa ? await planejarNaMesa(pedidoDoPlano, areas, { ...opcoes, comprimentoDaMesa: a.mesa }, medir)
+        const novo = cores.length === 0
+          // Não deu para repartir: fica a lista inteira, e o aviso de que passa da mesa.
+          ? enfesto || !a.mesa ? null : await repartirNaMesa(pecas, corDaLista, pedido.folhas, { larguraUtil: a.largura, perdaDePonta: PONTA_DO_ENFESTO, comprimentoDaMesa: a.mesa }, medir).catch(() => null)
+          : a.mesa ? await planejarNaMesa(pedidoDoPlano, areas, { ...opcoes, comprimentoDaMesa: a.mesa }, (composicao, cabe) => medir({ composicao }, cabe))
             : await calcularPlano(pedidoDoPlano, areas, { ...opcoes, comprimentoDaMesa: null });
         if (!vivo) return;
         setErro(""); setPlano(novo); setQual(0); setPlanoDe(chaveDoPlano);
@@ -110,7 +114,7 @@ export function JanelaDoRisco({ aberta }: { aberta: Abertura }) {
     fila.current = fila.current.then(async () => {
       if (!vivo) return;
       try {
-        const doRisco = pecasDe(pecas, daVez?.composicao ?? null);
+        const doRisco = pecasDe(pecas, daVez);
         if (!doRisco.length) throw new Error("Nenhuma peça para cortar.");
         const larga = doRisco.find((p) => p.largura > a.largura);
         if (larga) throw new Error(`${larga.nome} tem ${n(larga.largura, 1)} cm e não cabe na largura do tecido.`);
@@ -122,7 +126,7 @@ export function JanelaDoRisco({ aberta }: { aberta: Abertura }) {
   }, [planoDe, chaveDoPlano, qual, a.espaco, a.espacoY]);
 
   // O TEMPO medido nesta máquina; o que a pessoa digitar fica.
-  const copias = pecasDe(pecas, daVez?.composicao ?? null).reduce((s, p) => s + p.copias, 0);
+  const copias = pecasDe(pecas, daVez).reduce((s, p) => s + p.copias, 0);
   const [recomendado, setRecomendado] = useState<number | null>(null);
   const tempoDigitado = useRef(false);
   useEffect(() => {
@@ -138,7 +142,7 @@ export function JanelaDoRisco({ aberta }: { aberta: Abertura }) {
   const nomes = Object.keys(camadas);
   const tintas: Record<string, string> = Object.fromEntries(nomes.map((nome, i) => {
     const pedida = cores.findIndex((c) => c.nome === nome);
-    return [nome, tintaDa(nome, pedida < 0 ? i : pedida, cores[pedida]?.tinta)];
+    return [nome, tintaDa(nome, pedida < 0 ? i : pedida, (cores.length || enfesto ? cores[pedida] : pedido.cores[0])?.tinta)];
   }));
   const naMesa = nomes.includes(corDaVez) ? corDaVez : nomes[0];
   const iguais = aberta.pecas.every((p) => p.qtd === aberta.pecas[0]?.qtd);
@@ -247,8 +251,11 @@ export function JanelaDoRisco({ aberta }: { aberta: Abertura }) {
           )}
           {passaDaMesa && !calculando && (
             <p className="risco-passa" role="status">
-              {`Com as pontas, dá ${n(folha)} m e passa da mesa de ${n(a.mesa / 100)} m. ${enfesto || plano ? "Refaça o pedido com menos peças por risco." : "Diminua a quantidade de cada peça e ponha o total em Roupas de cada cor: ele é dividido em enfestos que cabem na mesa."}`}
+              {`Com as pontas, dá ${n(folha)} m e passa da mesa de ${n(a.mesa / 100)} m. ${enfesto || plano ? "Refaça o pedido com menos peças por risco." : "Não deu para dividir esta lista em partes iguais que caibam na mesa. Ponha em cada peça só o que vai numa roupa, e o total em Roupas de cada cor."}`}
             </p>
+          )}
+          {plano?.[0]?.partes && !passaDaMesa && !calculando && (
+            <p className="risco-dividido" role="status">{`A lista inteira passa da mesa de ${n(a.mesa / 100)} m. Dividi em ${plano.length} enfestos de ${pedido.folhas} ${pedido.folhas === 1 ? "folha" : "folhas"}.`}</p>
           )}
           {sim && (
             <p className="risco-numeros">

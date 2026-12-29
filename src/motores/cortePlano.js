@@ -212,6 +212,25 @@ export function planejarEnfestos(pedido, areaPorTamanho, opcoes) {
   return { enfestos, unidadesPorRisco: unidades, interrompido, ...conferirPlano(pedido, enfestos) };
 }
 
+/**
+ * Em quantas partes iguais a lista de cada tamanho se divide: 5 frentes e 10
+ * mangas são 5 partes de 1 frente e 2 mangas.
+ */
+export function partesDaLista(pecas) {
+  const mdc = (a, b) => (b ? mdc(b, a % b) : a);
+  const partes = {};
+  for (const p of pecas) if (p.qtd > 0) partes[p.tamanho] = mdc(p.qtd, partes[p.tamanho] || 0);
+  return partes;
+}
+
+/**
+ * Quantas cópias da peça vão no risco do enfesto.
+ * @param {number} qtd
+ * @param {string} tamanho
+ * @param {{ composicao: Record<string, number>, partes?: Record<string, number> }} enfesto
+ */
+export const copiasNoEnfesto = (qtd, tamanho, { composicao, partes }) => (qtd / (partes?.[tamanho] || 1)) * (composicao[tamanho] || 0);
+
 /** O que o plano corta, contra o que a ordem pediu. `diferenca` > 0 é sobra. */
 export function conferirPlano(pedido, enfestos) {
   const linhas = [];

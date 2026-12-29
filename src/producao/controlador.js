@@ -46,6 +46,7 @@ import {
   arquivoDoRisco, cruzamentosDoRisco, ehArquivoDeCorte, ehGabarito, gabaritoDe, lerMoldeDeCorte, moldeNaMedida, montarRisco, nomeDoMolde,
 } from "./risco";
 import { PONTA_DO_ENFESTO } from "../telas/corte/calcular";
+import { copiasNoEnfesto } from "../motores/cortePlano";
 import { useRisco } from "../estado/risco";
 import { ordenarTamanhos } from "../motores/corteAama";
 import {
@@ -7306,7 +7307,7 @@ async function montarEnfestos(plano, tecido) {
     if (!abrirAreaNova(`Enfesto ${feitos + 1}`)) break;
     enfestos.set(areaAtiva, { numero: feitos + 1, tecido, camadas: e.camadas });
     pecasEncaixe = base.filter((p) => e.composicao[p.molde.tamanho])
-      .map((p) => ({ ...p, id: proximoIdPeca++, qtd: p.qtd * e.composicao[p.molde.tamanho] }));
+      .map((p) => ({ ...p, id: proximoIdPeca++, qtd: copiasNoEnfesto(p.qtd, p.molde.tamanho, e) }));
     renderPecasEncaixe();
     const desta = areaAtiva;
     await optmizar();

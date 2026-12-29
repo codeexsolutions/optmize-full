@@ -156,6 +156,22 @@ function dxfAama(blocos, unidade = "METRIC") {
     assert.match(c.planejarEnfestos(pedido, areas, { ...justa, naoCabem: [{ M: 1 }] }).erro, /tamanho M não cabe/);
   });
 
+  await caso("lista repartida: partes iguais, e a soma dos enfestos devolve a lista", () => {
+    const lista = [["P", 5], ["P", 10], ["M", 6], ["M", 9], ["G", 1]].map(([tamanho, qtd]) => ({ tamanho, qtd }));
+    const partes = c.partesDaLista(lista);
+    assert.deepEqual(partes, { P: 5, M: 3, G: 1 });
+    const p = c.planejarEnfestos({ cores: ["x"], tamanhos: ["P", "M", "G"], quantidades: { x: partes } }, { P: 20000, M: 25000, G: 30000 },
+      { larguraUtil: 160, maxCamadas: 1, maxUnidades: 9, comprimentoDaMesa: 700, perdaDePonta: 2, aproveitamentoSuposto: 0.75, naoCabem: [partes] });
+    assert.ok(!p.erro && p.enfestos.length > 1, p.erro);
+    for (const e of p.enfestos) assert.ok(e.comprimentoEstimado + 4 <= 700 + 1e-9);
+    for (const { tamanho, qtd } of lista) {
+      const vao = p.enfestos.map((e) => c.copiasNoEnfesto(qtd, tamanho, { ...e, partes }));
+      assert.ok(vao.every(Number.isInteger));
+      assert.equal(vao.reduce((a, b) => a + b, 0), qtd);
+    }
+    assert.equal(c.copiasNoEnfesto(2, "P", { composicao: { P: 3 } }), 6);
+  });
+
   await caso("plano: diz o que não dá (mesa curta, tamanho sem molde, ordem vazia)", () => {
     const base = { cores: ["x"], tamanhos: ["P"], quantidades: { x: { P: 5 } } };
     assert.match(c.planejarEnfestos(base, { P: 9000 }, { larguraUtil: 100, maxCamadas: 5, comprimentoDaMesa: 50 }).erro, /mesa/);

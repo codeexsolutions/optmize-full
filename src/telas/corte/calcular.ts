@@ -8,6 +8,7 @@ import type { PecaDoMolde } from "../../api/moldes";
 import {
   areaDoContorno, conferirRisco, gradeDoCorte, itensParaOMotor, pecasDaUnidade, pecasDoRisco, posicoesDoResultado, resumoDaUnidade,
 } from "../../motores/corteGeometria";
+import { partesDaLista } from "../../motores/cortePlano";
 import { buscarMelhorEncaixeEmParalelo } from "../../motores/encaixeParalelo";
 
 /** Quanto vale montar mais um enfesto, em cm de tecido. */
@@ -21,7 +22,10 @@ export interface ErroDoRisco { tipo: string; a: number; b?: number; distancia?: 
 export interface Conferencia {
   valido: boolean; erros: ErroDoRisco[]; comprimento: number; aproveitamento: number; menorDistancia: number | null;
 }
-export type EnfestoPlanejado = Pick<Enfesto, "composicao" | "camadas" | "comprimentoEstimado">;
+export type EnfestoPlanejado = Pick<Enfesto, "composicao" | "camadas" | "comprimentoEstimado"> & {
+  /** A lista foi repartida: a composição conta partes dela, e não a lista inteira (ver `partesDaLista`). */
+  partes?: Record<string, number>;
+};
 
 const encolhimento = (t: Tecido) => ({ encolheComprimento: t.encolheComprimento, encolheLargura: t.encolheLargura });
 
@@ -53,7 +57,7 @@ export async function planejarNaMesa(
   medir: (composicao: Record<string, number>, cabe: number) => Promise<number | null>,
 ): Promise<EnfestoPlanejado[] | null> {
   const cabe = opcoes.comprimentoDaMesa - 2 * opcoes.perdaDePonta;
-  const naoCabem: Record<string, number>[] = [];
+  const naoCabem = [...(opcoes.naoCabem ?? [])];
   const cabem = new Set<string>();
   for (;;) {
     const plano = await calcularPlano(pedido, areas, { ...opcoes, naoCabem });
@@ -70,6 +74,30 @@ export async function planejarNaMesa(
     }
     if (!trocou || naoCabem.length >= TROCAS) return plano;
   }
+}
+
+/**
+ * Sem pedido por cor, a lista é o risco inteiro. Se ela passa da mesa, é repartida
+ * em enfestos que cabem, todos com as mesmas folhas: o total de peças não muda.
+ * Devolve null se a lista cabe inteira, ou se não há como repartir.
+ */
+export async function repartirNaMesa(
+  pecas: { tamanho: string; qtd: number; contorno: P[] }[], cor: string, folhas: number,
+  opcoes: { larguraUtil: number; comprimentoDaMesa: number; perdaDePonta: number },
+  medir: (enfesto: Pick<EnfestoPlanejado, "composicao" | "partes">, cabe: number) => Promise<number | null>,
+): Promise<EnfestoPlanejado[] | null> {
+  const partes: Record<string, number> = partesDaLista(pecas);
+  const total = somar(partes);
+  if (total < 2) return null;
+  const cabe = opcoes.comprimentoDaMesa - 2 * opcoes.perdaDePonta;
+  const inteira = await medir({ composicao: partes, partes }, cabe);
+  if (inteira === null || inteira <= cabe + 0.01) return null;
+  const tamanhos = Object.keys(partes);
+  const areas = Object.fromEntries(tamanhos.map((t) => [t, pecas.filter((p) => p.tamanho === t).reduce((s, p) => s + (p.qtd / partes[t]!) * areaDoContorno(p.contorno), 0)]));
+  // Uma "camada" do plano é a pilha inteira de folhas.
+  const plano = await planejarNaMesa({ cores: [cor], tamanhos, quantidades: { [cor]: partes } }, areas,
+    { ...opcoes, maxCamadas: 1, maxUnidades: total, naoCabem: [partes] }, (composicao, c) => medir({ composicao, partes }, c));
+  return plano && plano.map((e) => ({ ...e, camadas: { [cor]: folhas }, partes }));
 }
 
 export function planejar(ordem: Ordem, pecas: PecaDoMolde[]): Promise<EnfestoPlanejado[]> {
