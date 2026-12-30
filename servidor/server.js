@@ -169,6 +169,8 @@ servidor.listen(PORT, "127.0.0.1", () => {
   // A memória coletiva do encaixe: manda a fila e baixa o que as outras lojas
   // ensinaram, logo depois de subir e de tempo em tempo (ver encaixe-coletivo.js).
   require("./encaixe-coletivo").iniciar();
+  // A licença e a versão do motor de exportar e ripar (ver motor-codeex.cjs).
+  require("./motor-rip").atualizacao.iniciar();
   console.log("");
   console.log(`Optimize rodando em http://localhost:${PORT}`);
   console.log("");

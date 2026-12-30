@@ -6,7 +6,10 @@
  * Tudo o que sai do Optmize (o PDF e o arquivo da impressora) é feito por
  * `motor/optmize-motor.exe`: abrir as artes, cor, separação das tintas, branco,
  * verniz, meio-tom e gravação. Aqui fica a conversa com ele. A ligação está em
- * `motor-rip/`, e quem a compila é o `npm run build:motor`.
+ * `optmize/` no repositório do motor (theory-rip).
+ *
+ * O motor tem versão própria e se atualiza sem o programa (ver `motor-codeex.cjs`):
+ * vale a versão baixada, e a que veio no instalador só enquanto não há outra.
  *
  * É um processo por trabalho, e ele morre junto com o servidor: o motor para
  * quando a entrada padrão fecha. Um trabalho por vez, porque cada um já usa
@@ -20,7 +23,13 @@ const path = require("node:path");
 const { spawn } = require("node:child_process");
 const { PASTA_DO_APP, arquivoDeConfig, pastaDeDados } = require("./caminhos");
 
-const MOTOR = path.join(PASTA_DO_APP, "motor", "optmize-motor.exe");
+const { criarMotorCodeex } = require("./motor-codeex.cjs");
+const { tokenDaMaquina, VERSAO } = require("./sessao");
+
+const DO_INSTALADOR = path.join(PASTA_DO_APP, "motor", "optmize-motor.exe");
+const atualizacao = criarMotorCodeex({
+  programa: "optmize", versaoDoPrograma: VERSAO, token: tokenDaMaquina, avisar: (texto) => console.log(`[motor] ${texto}`),
+});
 
 /** Os perfis que a pessoa puxou para dentro do programa. */
 const pastaDosPerfis = () => pastaDeDados("perfis");
@@ -72,7 +81,7 @@ const parar = (filho) => { filho.stdin.destroy(); filho.kill(); };
 /** Roda o motor. `aoAndar` recebe cada andamento; `aoAbrir`, o jeito de parar. */
 function chamar(argumentos, { aoAndar, aoAbrir } = {}) {
   return new Promise((pronto, falhou) => {
-    const filho = spawn(MOTOR, argumentos, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    const filho = spawn(atualizacao.atual()?.exe ?? DO_INSTALADOR, argumentos, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     let resto = "";
     let queixa = "";
     let fim = null;
@@ -115,6 +124,7 @@ function rodar(pedido, { aoAndar, aoAbrir } = {}) {
   if (aoAbrir) aoAbrir(() => { desistiu = true; });
   const vez = fila.then(async () => {
     if (desistiu) throw Object.assign(new Error("Cancelado."), { cancelado: true });
+    await atualizacao.renovar();
     fs.mkdirSync(pedido.loja, { recursive: true });
     const arquivo = path.join(pedido.loja, `pedido-${crypto.randomBytes(6).toString("hex")}.json`);
     fs.writeFileSync(arquivo, JSON.stringify(pedido));
@@ -173,4 +183,4 @@ function mostrarRipado(nome) {
   }).on("error", () => {}).unref();
 }
 
-module.exports = { pastaDeSaida, escolherPastaDeSaida, rodar, catalogo, guardarPerfil, lugarDoRipado, mostrarRipado };
+module.exports = { atualizacao, pastaDeSaida, escolherPastaDeSaida, rodar, catalogo, guardarPerfil, lugarDoRipado, mostrarRipado };

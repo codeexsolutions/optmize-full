@@ -1038,4 +1038,7 @@ rotas.post("/sair", (_req, res) => {
   cuidado em outro arquivo daria dois lugares para consertar no dia em que o
   refresh mudar — e o segundo ficaria para trás.
 */
-module.exports = { rotas, perfilDaTela, pedirComToken, liberado };
+/** O token desta máquina, para o servidor saber de qual conta é o motor. Nunca vai para a tela. */
+const tokenDaMaquina = () => ler()?.token || undefined;
+
+module.exports = { rotas, perfilDaTela, pedirComToken, liberado, tokenDaMaquina, VERSAO };
